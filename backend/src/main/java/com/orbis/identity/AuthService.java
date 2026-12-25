@@ -149,8 +149,10 @@ public class AuthService {
 
     private void assertCanSignIn(AppUser u) {
         if (u.getStatus() != UserStatus.ACTIVE) throw new BusinessException(HttpStatus.FORBIDDEN, "USER_DISABLED", "Account is not active");
-        if (u.getTenantId() != null && orgs.findById(u.getTenantId()).map(o -> o.getStatus() != OrganizationStatus.ACTIVE).orElse(true)) {
-            throw new BusinessException(HttpStatus.FORBIDDEN, "ORG_SUSPENDED", "Organization is suspended");
+        if (u.getTenantId() != null) {
+            OrganizationStatus s = orgs.findById(u.getTenantId()).map(Organization::getStatus).orElse(OrganizationStatus.DELETION_PENDING);
+            if (s == OrganizationStatus.DELETION_PENDING) throw new BusinessException(HttpStatus.FORBIDDEN, "ORG_DELETED", "This organization has been deleted");
+            if (s != OrganizationStatus.ACTIVE) throw new BusinessException(HttpStatus.FORBIDDEN, "ORG_SUSPENDED", "Organization is suspended");
         }
     }
 

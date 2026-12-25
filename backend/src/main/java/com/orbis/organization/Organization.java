@@ -23,6 +23,8 @@ public class Organization {
     @Column(name = "require_mfa", nullable = false) private boolean requireMfa = false;
     @Column(name = "price_tolerance_percent", nullable = false) private java.math.BigDecimal priceTolerancePercent = new java.math.BigDecimal("2.00");
     @Enumerated(EnumType.STRING) @Column(nullable = false) private OrganizationStatus status = OrganizationStatus.ACTIVE;
+    @Column(name = "deletion_requested_at") private java.time.Instant deletionRequestedAt;
+    @Column(name = "purge_after") private java.time.Instant purgeAfter;
     @Column(name = "created_at", nullable = false) private Instant createdAt;
     @Column(name = "updated_at", nullable = false) private Instant updatedAt;
     @Version private Long version;
@@ -56,6 +58,10 @@ public class Organization {
     public void setRequireMfa(boolean v) { requireMfa = v; }
     public void setAllowNegativeStock(boolean v) { allowNegativeStock = v; }
     public OrganizationStatus getStatus() { return status; }
+    public java.time.Instant getDeletionRequestedAt() { return deletionRequestedAt; }
+    public java.time.Instant getPurgeAfter() { return purgeAfter; }
+    public void scheduleDeletion(java.time.Instant purgeAfter) { status = OrganizationStatus.DELETION_PENDING; deletionRequestedAt = java.time.Instant.now(); this.purgeAfter = purgeAfter; }
+    public void cancelDeletion() { status = OrganizationStatus.ACTIVE; deletionRequestedAt = null; purgeAfter = null; }
     public Instant getCreatedAt() { return createdAt; }
     public void setStatus(OrganizationStatus s) { status = s; }
 

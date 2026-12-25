@@ -36,7 +36,37 @@ function OrganizationTab() {
     <div className="grid gap-4">
       <QueryState q={q}>{q.data && <OrgFormView org={q.data} canEdit={can('ORG_MANAGE')} />}</QueryState>
       {can('DATA_EXPORT') && <ExportCard />}
+      {can('ORG_DELETE') && q.data && <DeleteOrgCard name={q.data.legalName} />}
     </div>
+  )
+}
+
+function DeleteOrgCard({ name }: { name: string }) {
+  const { logout } = useAuth()
+  const [open, setOpen] = useState(false)
+  const [confirmName, setConfirmName] = useState('')
+  const [password, setPassword] = useState('')
+  const del = useAction(() => post<{ purgeAfter: string }>('/api/v1/organization/deletion', { password, confirmName }), [], () => {
+    // every session of the organization has just ended, this one included
+    void logout()
+  })
+  const matches = confirmName.trim().toLowerCase() === name.trim().toLowerCase()
+  return (
+    <Card title="Delete organization">
+      <p className="mb-3 text-sm text-slate-600">Deleting signs everyone out immediately. All data and documents are erased for good after 30 days; until then ORBIS support can restore the organization. Download an export first if you want to keep a copy.</p>
+      <Button variant="danger" onClick={() => setOpen(true)}>Delete organization…</Button>
+      {open && (
+        <Modal open title="Delete this organization?" onClose={() => setOpen(false)}>
+          <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); del.mutate(undefined) }}>
+            <Alert tone="warning">Everyone in {name} loses access now. After 30 days nothing can be recovered.</Alert>
+            <Field label={`Type the organization's name (${name})`}>{(id) => <Input id={id} value={confirmName} onChange={(e) => setConfirmName(e.target.value)} autoComplete="off" />}</Field>
+            <Field label="Your password">{(id) => <Input id={id} type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" />}</Field>
+            <ErrorLine message={del.message} />
+            <div className="flex justify-end gap-2"><Button variant="secondary" onClick={() => setOpen(false)}>Cancel</Button><Button type="submit" variant="danger" disabled={!matches || !password || del.isPending}>Delete organization</Button></div>
+          </form>
+        </Modal>
+      )}
+    </Card>
   )
 }
 
@@ -148,19 +178,23 @@ function UsersTab() {
   const [editing, setEditing] = useState<User | null>(null)
   const res = useQuery({ queryKey: ['users', page], queryFn: () => api<Page<User>>(`/api/v1/users?page=${page}&size=20`) })
   const status = useAction((v: { id: string; status: string }) => put(`/api/v1/users/${v.id}/status`, { status: v.status }), [['users']])
+  const erase = useAction((id: string) => post(`/api/v1/users/${id}/erase`), [['users']])
+  const erased = (u: User) => u.email.endsWith('@erased.invalid')
   return (
     <Card title="Team members" actions={can('USER_INVITE') && <Button onClick={() => setInviting(true)}>Invite user</Button>}>
-      <ErrorLine message={status.message} />
+      <ErrorLine message={status.message ?? erase.message} />
       <QueryState q={res}>
         {!res.data?.items.length ? <Empty>No users.</Empty> : (
           <Table head={['Name', 'E-mail', 'Roles', 'Status', '']}>
             {res.data.items.map((u) => (
               <tr key={u.id}>
                 <Td>{u.fullName}{u.id === me?.id && <Badge>You</Badge>}</Td><Td>{u.email}</Td><Td>{u.roles.map(label).join(', ')}</Td><Td><StatusBadge status={u.status} /></Td>
-                <Td className="space-x-1 text-right">{can('USER_ROLE_MANAGE') && u.id !== me?.id && <>
+                <Td className="space-x-1 text-right">{can('USER_ROLE_MANAGE') && u.id !== me?.id && !erased(u) && <>
                   <Button variant="ghost" onClick={() => setEditing(u)}>Roles</Button>
                   <Button variant="ghost" onClick={() => status.mutate({ id: u.id, status: u.status === 'DISABLED' ? 'ACTIVE' : 'DISABLED' })}>{u.status === 'DISABLED' ? 'Enable' : 'Disable'}</Button>
-                </>}</Td>
+                </>}
+                {can('USER_ERASE') && u.status === 'DISABLED' && !erased(u) && <Button variant="ghost" aria-label={`Erase personal data of ${u.fullName}`} onClick={() => window.confirm(`Erase the name and e-mail of ${u.fullName} for good? Their orders, invoices and approvals stay, shown as "Former user". This cannot be undone.`) && erase.mutate(u.id)}>Erase data</Button>}
+                {erased(u) && <span className="text-xs text-slate-500">Data erased</span>}</Td>
               </tr>
             ))}
           </Table>

@@ -60,6 +60,7 @@ public class WebhookDispatcher {
         List<Map<String, Object>> claimed = jdbc.queryForList("""
             UPDATE webhook_delivery SET next_attempt_at = now() + interval '2 minutes', updated_at = now()
             WHERE id IN (SELECT id FROM webhook_delivery WHERE status = 'PENDING' AND next_attempt_at <= now()
+                AND tenant_id IN (SELECT id FROM organization WHERE status = 'ACTIVE')
                          ORDER BY next_attempt_at LIMIT 25 FOR UPDATE SKIP LOCKED)
             RETURNING id, tenant_id, endpoint_id, event, payload, attempts""");
         for (Map<String, Object> d : claimed) deliver(d);

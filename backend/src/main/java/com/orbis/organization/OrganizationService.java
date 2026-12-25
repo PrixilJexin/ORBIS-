@@ -128,6 +128,7 @@ public class OrganizationService {
         if (status == UserStatus.DISABLED && u.getRoles().contains(Role.ORG_OWNER) && users.countActiveWithRole(tid, Role.ORG_OWNER) <= 1) {
             throw BusinessException.rule("LAST_OWNER", "An organization must keep at least one active owner");
         }
+        if (u.getErasedAt() != null) throw BusinessException.rule("USER_ERASED", "This person's data was erased; the account cannot be used again");
         UserStatus old = u.getStatus();
         u.setStatus(status);
         if (status == UserStatus.DISABLED) sessions.endAll(u.getId());

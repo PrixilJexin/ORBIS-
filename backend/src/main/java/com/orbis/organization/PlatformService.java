@@ -34,6 +34,7 @@ public class PlatformService {
     public OrganizationView setStatus(UUID id, OrganizationStatus status) {
         Organization o = orgs.findById(id).orElseThrow(() -> BusinessException.notFound("Organization"));
         OrganizationStatus old = o.getStatus();
+        if (old == OrganizationStatus.DELETION_PENDING) throw BusinessException.conflict("DELETION_PENDING", "The organization is scheduled for deletion; restore it instead");
         o.setStatus(status);
         audit.record(o.getId(), TenantContext.currentUserId(), "ORGANIZATION_" + status, "Organization", o.getId(),
                 Map.of("status", old.name()), Map.of("status", status.name()));

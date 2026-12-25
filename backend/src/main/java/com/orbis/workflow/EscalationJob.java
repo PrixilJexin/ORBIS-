@@ -46,6 +46,7 @@ public class EscalationJob {
         List<Map<String, Object>> claimed = jdbc.queryForList("""
             UPDATE approval_task SET escalated_at = now()
             WHERE status = 'PENDING' AND due_at < now() AND escalated_at IS NULL
+              AND tenant_id IN (SELECT id FROM organization WHERE status = 'ACTIVE')
             RETURNING id, tenant_id, instance_id, role, step_no""");
         for (Map<String, Object> t : claimed) {
             UUID tenant = (UUID) t.get("tenant_id");

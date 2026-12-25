@@ -16,7 +16,10 @@ public class OrganizationController {
     private final OrganizationService service;
     private final PlatformService platform;
 
-    public OrganizationController(OrganizationService service, PlatformService platform) {
+    private final DataProtectionService protection;
+
+    public OrganizationController(OrganizationService service, PlatformService platform, DataProtectionService protection) {
+        this.protection = protection;
         this.service = service;
         this.platform = platform;
     }
@@ -45,6 +48,17 @@ public class OrganizationController {
     }
 
     @PostMapping("/platform/organizations/{id}/suspend") OrganizationView suspend(@PathVariable UUID id) { return platform.setStatus(id, OrganizationStatus.SUSPENDED); }
+
+    public record DeletionRequest(@jakarta.validation.constraints.NotBlank String password, @jakarta.validation.constraints.NotBlank String confirmName) {}
+
+    /** Owner: delete the organization. Access ends now; data is purged after the grace period. */
+    @PostMapping("/organization/deletion") @ResponseStatus(HttpStatus.ACCEPTED)
+    java.util.Map<String, Object> delete(@Valid @RequestBody DeletionRequest r) { return java.util.Map.of("purgeAfter", protection.requestDeletion(r.password(), r.confirmName())); }
+
+    /** Owner: remove a disabled person's name and e-mail for good. */
+    @PostMapping("/users/{id}/erase") UserView erase(@PathVariable UUID id) { return protection.eraseUser(id); }
+
+    @PostMapping("/platform/organizations/{id}/restore") OrganizationView restore(@PathVariable UUID id) { return protection.restore(id); }
 
     @PostMapping("/platform/organizations/{id}/activate") OrganizationView activate(@PathVariable UUID id) { return platform.setStatus(id, OrganizationStatus.ACTIVE); }
 }

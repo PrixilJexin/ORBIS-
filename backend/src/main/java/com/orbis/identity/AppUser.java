@@ -26,6 +26,7 @@ public class AppUser {
     @Column(name = "mfa_pending_secret_enc") private String mfaPendingSecretEnc;
     @Column(name = "mfa_enabled_at") private Instant mfaEnabledAt;
     @Column(name = "mfa_last_step") private Long mfaLastStep;
+    @Column(name = "erased_at") private Instant erasedAt;
     @Column(name = "created_at", nullable = false) private Instant createdAt;
     @Column(name = "updated_at", nullable = false) private Instant updatedAt;
     @Version private Long version;
@@ -69,4 +70,18 @@ public class AppUser {
     public void setStatus(UserStatus s) { this.status = s; }
     public void setRoles(Set<Role> r) { this.roles = EnumSet.copyOf(r); }
     public void setDepartment(String d) { this.department = d; }
+    public Instant getErasedAt() { return erasedAt; }
+
+    /** Removes everything that identifies the person; the account row stays because records refer to it. */
+    public void erase(String unusablePasswordHash) {
+        String tag = id.toString().substring(0, 8);
+        fullName = "Former user " + tag;
+        email = "erased-" + id + "@erased.invalid";
+        department = null;
+        passwordHash = unusablePasswordHash;
+        disableMfa();
+        notifyEmail = false;
+        status = UserStatus.DISABLED;
+        erasedAt = Instant.now();
+    }
 }

@@ -10,7 +10,7 @@ import { ErrorLine, QueryState } from '../components/Shared'
 export default function Platform() {
   const [page, setPage] = useState(0)
   const q = useQuery({ queryKey: ['platform', page], queryFn: () => api<Page<Organization & { createdAt: string }>>(`/api/v1/platform/organizations?page=${page}&size=20`) })
-  const set = useAction((v: { id: string; to: 'suspend' | 'activate' }) => post(`/api/v1/platform/organizations/${v.id}/${v.to}`), [['platform']])
+  const set = useAction((v: { id: string; to: 'suspend' | 'activate' | 'restore' }) => post(`/api/v1/platform/organizations/${v.id}/${v.to}`), [['platform']])
   return (
     <>
       <PageHeader title="Organizations" subtitle="Platform administration. You can suspend or reactivate tenants; you cannot see their business data." />
@@ -21,7 +21,9 @@ export default function Platform() {
             <Table head={['Name', 'Country', 'Currency', 'Created', 'Status', '']}>
               {q.data.items.map((o) => (
                 <tr key={o.id}><Td>{o.legalName}</Td><Td>{o.country}</Td><Td>{o.currency}</Td><Td>{date(o.createdAt)}</Td><Td><StatusBadge status={o.status} /></Td>
-                  <Td className="text-right">{o.status === 'ACTIVE'
+                  <Td className="text-right">{o.status === 'DELETION_PENDING'
+                    ? <Button variant="secondary" onClick={() => window.confirm(`Restore ${o.legalName}? Its users can sign in again.`) && set.mutate({ id: o.id, to: 'restore' })}>Restore</Button>
+                    : o.status === 'ACTIVE'
                     ? <Button variant="secondary" onClick={() => window.confirm(`Suspend ${o.legalName}? Their users will be locked out.`) && set.mutate({ id: o.id, to: 'suspend' })}>Suspend</Button>
                     : <Button variant="secondary" onClick={() => set.mutate({ id: o.id, to: 'activate' })}>Activate</Button>}</Td></tr>
               ))}

@@ -184,3 +184,9 @@ A real browser run found a UI/API contract mismatch (requisition form omitted re
 - Also fixed in the E2E suite: the forgot-password test could type into the sign-in page's e-mail field before the reset form appeared (failed once under load, passed 4/4 alone); it now waits for the reset form.
 - Verification after phase 14: backend **193 tests, 0 failures**; Vitest **50 pass**; Playwright **10/10** twice in a row against the rebuilt stack (new: remote sign-out of a second browser, which then lands on the sign-in page; owner export downloads a valid ZIP).
 
+
+## Phase 15 — Deleting an organization, erasing a person (2026-12-25)
+- V013: status `DELETION_PENDING`, `purge_after`, `app_user.erased_at`; the append-only triggers on `audit_log` and `stock_movement` allow a delete (or an audit-value rewrite) only for the one tenant a transaction declared.
+- Owners delete the organization with password and name; everyone is locked out at once, background jobs skip it, the platform can restore it for 30 days, then everything including documents is purged. Owners erase a disabled person's personal data while keeping the records. UI: "Delete organization" in Settings → Organization, "Erase data" in Users, "Restore" on the platform page.
+- Verification: DataProtectionTest 3 (full lifecycle with a second tenant untouched, erasure, triggers still refuse outside a declared purge). Vitest 3 new.
+- See `docs/roadmap.md` for everything still to build.
