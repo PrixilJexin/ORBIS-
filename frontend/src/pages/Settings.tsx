@@ -10,6 +10,8 @@ import { label } from '../lib/format'
 import { plain } from '../lib/validation'
 import { ROLES, type Organization, type Page, type Role, type User, type WorkflowBand } from '../lib/types'
 import { Alert, Badge, Button, Card, Empty, Field, Input, Modal, PageHeader, Pager, Select, StatusBadge, Table, Td } from '../components/ui'
+import { formatIban, isValidBic, isValidIban } from '../lib/iban'
+import { ExchangeRatesCard } from '../components/ExchangeRates'
 import { ErrorLine, QueryState } from '../components/Shared'
 
 // ---------- organization ----------
@@ -25,6 +27,7 @@ const orgSchema = z.object({
   segregationOfDuties: z.boolean(),
   allowNegativeStock: z.boolean(),
   requireMfa: z.boolean(),
+  budgetBlocking: z.boolean(),
   priceTolerancePercent: z.string().regex(/^(100|\d{1,2})(\.\d{1,2})?$/, 'Use 0–100'),
 })
 type OrgForm = z.infer<typeof orgSchema>
@@ -35,9 +38,31 @@ function OrganizationTab() {
   return (
     <div className="grid gap-4">
       <QueryState q={q}>{q.data && <OrgFormView org={q.data} canEdit={can('ORG_MANAGE')} />}</QueryState>
+      {q.data && can('INVOICE_PAY') && <BankAccountCard org={q.data} canEdit={can('ORG_MANAGE')} />}
+      {q.data && <ExchangeRatesCard base={q.data.currency} canEdit={can('ORG_MANAGE') || can('BUDGET_MANAGE')} />}
       {can('DATA_EXPORT') && <ExportCard />}
       {can('ORG_DELETE') && q.data && <DeleteOrgCard name={q.data.legalName} />}
     </div>
+  )
+}
+
+function BankAccountCard({ org, canEdit }: { org: Organization; canEdit: boolean }) {
+  const [iban, setIban] = useState(formatIban(org.iban))
+  const [bic, setBic] = useState(org.bic ?? '')
+  const save = useAction(() => put<Organization>('/api/v1/organization/bank-account', { iban: iban || null, bic: bic || null }), [['organization']])
+  const ibanOk = !iban || isValidIban(iban)
+  const bicOk = !bic || isValidBic(bic)
+  return (
+    <Card title="Bank account for supplier payments">
+      <p className="mb-3 text-sm text-slate-600">Payment runs pay suppliers from this account. Changes are recorded in the audit log.</p>
+      <form className="grid gap-3 sm:grid-cols-3" onSubmit={(e) => { e.preventDefault(); save.mutate(undefined) }}>
+        <Field label="IBAN" error={ibanOk ? undefined : 'Not a valid IBAN (check the digits)'}>{(id) => <Input id={id} value={iban} disabled={!canEdit} autoComplete="off" onChange={(e) => setIban(e.target.value)} />}</Field>
+        <Field label="BIC (optional)" error={bicOk ? undefined : '8 or 11 letters and digits'}>{(id) => <Input id={id} value={bic} disabled={!canEdit} maxLength={11} autoComplete="off" onChange={(e) => setBic(e.target.value)} />}</Field>
+        {canEdit && <div className="flex items-end"><Button type="submit" disabled={!ibanOk || !bicOk || save.isPending}>Save bank account</Button></div>}
+      </form>
+      {save.isSuccess && <Alert tone="success">Bank account saved.</Alert>}
+      <ErrorLine message={save.message} />
+    </Card>
   )
 }
 
@@ -112,6 +137,7 @@ function OrgFormView({ org, canEdit }: { org: Organization; canEdit: boolean }) 
           <label className="flex items-start gap-2 text-sm"><input type="checkbox" disabled={!canEdit} {...f.register('segregationOfDuties')} /><span><strong>Segregation of duties</strong> – the person who submits a record cannot approve it.</span></label>
           <label className="flex items-start gap-2 text-sm"><input type="checkbox" disabled={!canEdit} {...f.register('allowNegativeStock')} /><span><strong>Allow negative stock</strong> – let consumption exceed on-hand quantity.</span></label>
           <label className="flex items-start gap-2 text-sm"><input type="checkbox" disabled={!canEdit} {...f.register('requireMfa')} /><span><strong>Require two-step sign-in</strong> – every user must set up an authenticator app before they can use ORBIS.</span></label>
+          <label className="flex items-start gap-2 text-sm"><input type="checkbox" disabled={!canEdit} {...f.register('budgetBlocking')} /><span><strong>Block spending over budget</strong> – refuse requisitions, orders and invoices without an order that exceed their department's budget, instead of only warning finance.</span></label>
           {txt('priceTolerancePercent', 'Invoice price tolerance (%)', { inputMode: 'decimal' })}
         </fieldset>
         <ErrorLine message={save.message} />

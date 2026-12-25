@@ -58,6 +58,10 @@ public final class ProcurementDtos {
         LocalDate expectedDeliveryDate,
         @Size(max = 500) String deliveryAddress,
         @Size(max = 64) String paymentTerms,
+        /** Budget the order is charged to; optional. */
+        @Size(max = 100) String department,
+        /** ISO currency of the order; default the organization's. */
+        @Pattern(regexp = "[A-Z]{3}") String currency,
         @NotEmpty @Size(max = 200) List<@Valid PoLineRequest> lines) {}
 
     public record ConvertRequest(
@@ -73,7 +77,7 @@ public final class ProcurementDtos {
     public record PurchaseOrderView(UUID id, String number, UUID supplierId, String supplierName, UUID requisitionId, PurchaseOrderStatus status,
                                     LocalDate orderDate, LocalDate expectedDeliveryDate, String deliveryAddress, String currency, String paymentTerms,
                                     BigDecimal subtotal, BigDecimal taxTotal, BigDecimal grandTotal, UUID createdBy, Instant sentAt,
-                                    List<PoLineView> lines, Instant createdAt, Instant updatedAt) {}
+                                    List<PoLineView> lines, Instant createdAt, Instant updatedAt, String department) {}
 
     public record PurchaseOrderSummary(UUID id, String number, UUID supplierId, String supplierName, PurchaseOrderStatus status, LocalDate orderDate,
                                        LocalDate expectedDeliveryDate, BigDecimal grandTotal, String currency) {}

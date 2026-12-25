@@ -48,7 +48,7 @@ public class DataProtectionService {
     /** Children before parents. Tables keyed only by user (roles, sessions, tokens, recovery codes) go with app_user (ON DELETE CASCADE). */
     static final List<String> PURGE_ORDER = List.of(
             "webhook_delivery", "webhook_endpoint", "api_key", "integration_log", "notification", "attachment", "idempotency_record",
-            "credit_note_line", "credit_note", "invoice_exception", "invoice_line", "invoice", "goods_receipt_line", "goods_receipt",
+            "exchange_rate", "budget", "payment_run_item", "payment_run", "credit_note_line", "credit_note", "invoice_exception", "invoice_line", "invoice", "goods_receipt_line", "goods_receipt",
             "stock_movement", "stock_level", "approval_task", "workflow_instance", "workflow_definition", "status_history",
             "requisition_comment", "requisition_line", "po_line", "purchase_order", "purchase_requisition", "product", "warehouse",
             "supplier", "document_sequence", "invitation", "audit_log", "app_user");

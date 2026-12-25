@@ -132,6 +132,14 @@ public class SupplierService {
         return out;
     }
 
+    @Transactional(readOnly = true)
+    public Map<UUID, SupplierDtos.SupplierBank> bankDetails(Collection<UUID> ids) {
+        Map<UUID, SupplierDtos.SupplierBank> out = new HashMap<>();
+        if (!ids.isEmpty()) suppliers.findByTenantIdAndIdIn(TenantContext.requireTenantId(), ids)
+                .forEach(s -> out.put(s.getId(), new SupplierDtos.SupplierBank(s.getId(), s.getCode(), s.getLegalName(), s.getIban(), s.getBic())));
+        return out;
+    }
+
     private Supplier load(UUID id) {
         return suppliers.findByIdAndTenantId(id, TenantContext.requireTenantId()).orElseThrow(() -> BusinessException.notFound("Supplier"));
     }
@@ -145,6 +153,8 @@ public class SupplierService {
         m.put("country", s.getCountry());
         m.put("vatId", s.getVatId());
         m.put("paymentTerms", s.getPaymentTerms());
+        m.put("iban", s.getIban());
+        m.put("bic", s.getBic());
         m.put("category", s.getCategory());
         m.put("status", s.getStatus().name());
         return m;

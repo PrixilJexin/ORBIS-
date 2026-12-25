@@ -28,6 +28,8 @@ public class OrganizationController {
 
     @PutMapping("/organization") OrganizationView update(@Valid @RequestBody UpdateOrganizationRequest r) { return service.update(r); }
 
+    @PutMapping("/organization/bank-account") OrganizationView bankAccount(@Valid @RequestBody BankAccountRequest r) { return service.setBankAccount(r); }
+
     @PostMapping("/organization/invitations") @ResponseStatus(HttpStatus.CREATED)
     InvitationView invite(@Valid @RequestBody InviteRequest r) { return service.invite(r); }
 

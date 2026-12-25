@@ -17,6 +17,8 @@ const PurchaseOrders = lazy(() => import('./pages/PurchaseOrders'))
 const Inventory = lazy(() => import('./pages/Inventory'))
 const Receipts = lazy(() => import('./pages/Receipts'))
 const Invoices = lazy(() => import('./pages/Invoices'))
+const Payments = lazy(() => import('./pages/Payments'))
+const Budgets = lazy(() => import('./pages/Budgets'))
 const Notifications = lazy(() => import('./pages/Notifications'))
 const Audit = lazy(() => import('./pages/Audit'))
 const Settings = lazy(() => import('./pages/Settings'))
@@ -63,6 +65,8 @@ export function AppRoutes() {
           <Route path="warehouses" element={<Needs any={['WAREHOUSE_READ']}><Inventory view="warehouses" /></Needs>} />
           <Route path="receipts/*" element={<Needs any={['GOODS_READ']}><Receipts /></Needs>} />
           <Route path="invoices/*" element={<Needs any={['INVOICE_READ']}><Invoices /></Needs>} />
+          <Route path="payments/*" element={<Needs any={['INVOICE_PAY']}><Payments /></Needs>} />
+          <Route path="budgets" element={<Needs any={['BUDGET_MANAGE', 'ANALYTICS_READ']}><Budgets /></Needs>} />
           <Route path="notifications" element={<Notifications />} />
           <Route path="account" element={<Account />} />
           <Route path="audit" element={<Needs any={['AUDIT_READ']}><Audit /></Needs>} />

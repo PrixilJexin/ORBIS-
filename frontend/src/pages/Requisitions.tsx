@@ -11,6 +11,7 @@ import { date, isoDay, label, money, qty } from '../lib/format'
 import type { Page, Requisition, RequisitionSummary, Supplier, HistoryItem } from '../lib/types'
 import { Button, Card, DL, Empty, Field, Input, Modal, PageHeader, Pager, Select, StatusBadge, Table, Td, Textarea, Alert } from '../components/ui'
 import { decimal, plain } from '../lib/validation'
+import { BudgetHint } from '../components/BudgetHint'
 import { Attachments, ApprovalTrail, CommentDialog, Comments, ErrorLine, History, QueryState } from '../components/Shared'
 
 
@@ -55,6 +56,7 @@ function RequisitionForm({ initial, onClose, onSaved }: { initial?: Requisition;
           <Field label="Priority">{(id) => <Select id={id} {...f.register('priority')}>{['LOW', 'MEDIUM', 'HIGH', 'URGENT'].map((p) => <option key={p} value={p}>{label(p)}</option>)}</Select>}</Field>
           <Field label="Required by" error={e.requiredDate?.message}>{(id) => <Input id={id} type="date" min={isoDay()} {...f.register('requiredDate')} />}</Field>
         </div>
+        <BudgetHint department={f.watch('department')} amount={(f.watch('lines') ?? []).reduce((s, l) => s + (Number(l.quantity) || 0) * (Number(l.estimatedUnitCost) || 0), 0)} />
         <Field label="Justification" error={e.justification?.message}>{(id) => <Textarea id={id} {...f.register('justification')} />}</Field>
         <fieldset className="space-y-2">
           <legend className="text-xs font-medium text-slate-700">Items</legend>

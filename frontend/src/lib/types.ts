@@ -47,6 +47,8 @@ export interface Supplier {
   vatId?: string | null
   paymentTerms?: string | null
   bankAccountRef?: string | null
+  iban?: string | null
+  bic?: string | null
   category?: string | null
   status: 'ACTIVE' | 'INACTIVE' | 'BLOCKED' | 'ARCHIVED'
   notes?: string | null
@@ -106,6 +108,7 @@ export interface PurchaseOrderSummary {
 }
 export interface PurchaseOrder extends PurchaseOrderSummary {
   requisitionId?: string | null
+  department?: string | null
   deliveryAddress?: string | null
   paymentTerms?: string | null
   subtotal: string
@@ -220,7 +223,8 @@ export interface InvoiceSummary {
   id: string
   number: string
   supplierName: string
-  purchaseOrderNumber: string
+  /** null for an invoice without a purchase order */
+  purchaseOrderNumber: string | null
   supplierInvoiceNumber: string
   invoiceDate: string
   dueDate: string
@@ -239,9 +243,10 @@ export interface InvoiceException {
 export interface InvoiceLine {
   id: string
   lineNo: number
-  poLineId: string
-  poLineNo: number
+  poLineId: string | null
+  poLineNo: number | null
   sku?: string | null
+  category?: string | null
   description: string
   quantity: string
   unitPrice: string
@@ -251,7 +256,8 @@ export interface InvoiceLine {
   lineTotal: string
 }
 export interface Invoice extends InvoiceSummary {
-  purchaseOrderId: string
+  purchaseOrderId: string | null
+  department?: string | null
   supplierId: string
   subtotal: string
   taxTotal: string
@@ -366,6 +372,79 @@ export interface Organization {
   requireMfa: boolean
   priceTolerancePercent: string
   status: string
+  iban?: string | null
+  bic?: string | null
+  budgetBlocking: boolean
+}
+export interface Budget {
+  id: string
+  department: string
+  year: number
+  currency: string
+  amount: string
+  committed: string
+  spent: string
+  inApproval: string
+  remaining: string
+  usedPercent?: string | null
+  unconverted: number
+}
+export interface ExchangeRate {
+  id: string
+  currency: string
+  baseCurrency: string
+  rateDate: string
+  rate: string
+  source: 'MANUAL' | 'ECB'
+}
+export interface BudgetCheck {
+  department: string
+  year: number
+  currency: string
+  budget?: string | null
+  committed?: string | null
+  spent?: string | null
+  remaining?: string | null
+  amount: string
+  overBudget: boolean
+  blocking: boolean
+}
+export interface PayableInvoice {
+  invoiceId: string
+  number: string
+  supplierId: string
+  supplierName?: string | null
+  supplierInvoiceNumber: string
+  dueDate: string
+  currency: string
+  grandTotal: string
+  credited: string
+  netPayable: string
+  supplierIban?: string | null
+  supplierBic?: string | null
+  inRun?: string | null
+}
+export interface PaymentRunSummary {
+  id: string
+  number: string
+  status: 'DRAFT' | 'CONFIRMED' | 'CANCELLED'
+  executionDate: string
+  currency: string
+  total: string
+  itemCount: number
+  createdAt: string
+}
+export interface PaymentRun extends PaymentRunSummary {
+  debtorName: string
+  debtorIban: string
+  debtorBic?: string | null
+  createdBy: string
+  createdByName?: string | null
+  confirmedByName?: string | null
+  confirmedAt?: string | null
+  exportedAt?: string | null
+  sepaAvailable: boolean
+  items: { id: string; invoiceId: string; invoiceNumber: string; creditorName: string; creditorIban: string; creditorBic?: string | null; amount: string; remittance: string }[]
 }
 export interface AuditEntry {
   id: string

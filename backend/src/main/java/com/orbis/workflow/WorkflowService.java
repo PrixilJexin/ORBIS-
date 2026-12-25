@@ -35,9 +35,12 @@ public class WorkflowService {
     private final ApplicationEventPublisher events;
     private final com.orbis.notification.NotificationService notifications;
 
+    private final com.orbis.fx.ExchangeRateService fx;
+
     public WorkflowService(WorkflowDefinitionRepository definitions, WorkflowInstanceRepository instances, ApprovalTaskRepository tasks,
                            UserDirectory users, OrganizationSettings orgSettings, AuditService audit, ApplicationEventPublisher events,
-                           com.orbis.notification.NotificationService notifications) {
+                           com.orbis.notification.NotificationService notifications, com.orbis.fx.ExchangeRateService fx) {
+        this.fx = fx;
         this.definitions = definitions;
         this.instances = instances;
         this.tasks = tasks;
@@ -115,7 +118,9 @@ public class WorkflowService {
             throw BusinessException.conflict("ALREADY_IN_APPROVAL", "An approval is already in progress");
         }
         ensureDefaults(tid, type);
-        WorkflowDefinition def = definitions.findByTenantIdAndEntityTypeAndMinAmountLessThanEqualOrderByMinAmountDesc(tid, type, amount).stream().findFirst()
+        // Bands are in the organization's currency. A foreign amount is converted at today's rate; with no rate known the strictest band applies.
+        BigDecimal bandAmount = fx.toBase(currency, java.time.LocalDate.now(java.time.ZoneOffset.UTC), amount).orElse(new BigDecimal("999999999999999"));
+        WorkflowDefinition def = definitions.findByTenantIdAndEntityTypeAndMinAmountLessThanEqualOrderByMinAmountDesc(tid, type, bandAmount).stream().findFirst()
                 .orElseThrow(() -> BusinessException.rule("NO_WORKFLOW", "No approval rule covers this amount"));
         WorkflowInstance inst = instances.save(new WorkflowInstance(tid, type, entityId, ref, TenantContext.currentUserId(), amount, currency, def.getName()));
         for (int i = 0; i < def.getSteps().size(); i++) {

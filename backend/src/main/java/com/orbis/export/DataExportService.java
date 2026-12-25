@@ -57,7 +57,7 @@ public class DataExportService {
         EXPORTED.put("workflow_step_def", """
             SELECT to_jsonb(t) FROM workflow_step_def t JOIN workflow_definition d ON d.id = t.definition_id WHERE d.tenant_id = ? ORDER BY t.definition_id, t.step_no""");
         for (String table : List.of("workflow_instance", "approval_task", "stock_level", "stock_movement", "goods_receipt", "goods_receipt_line",
-                "invoice", "invoice_line", "invoice_exception", "credit_note", "credit_note_line", "attachment", "status_history",
+                "invoice", "invoice_line", "invoice_exception", "credit_note", "credit_note_line", "payment_run", "payment_run_item", "budget", "exchange_rate", "attachment", "status_history",
                 "notification", "integration_log", "webhook_delivery", "audit_log")) {
             EXPORTED.put(table, plain(table));
         }

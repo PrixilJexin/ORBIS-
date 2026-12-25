@@ -11,6 +11,7 @@ import { label, money, date } from '../lib/format'
 import type { Page, PurchaseOrderSummary, Supplier } from '../lib/types'
 import { ImportDialog } from '../components/ImportDialog'
 import { Button, Card, DL, Empty, Field, Input, Modal, PageHeader, Pager, Select, StatusBadge, Table, Td, Textarea } from '../components/ui'
+import { formatIban, isValidBic, isValidIban } from '../lib/iban'
 import { ErrorLine, QueryState } from '../components/Shared'
 
 const opt = z.string().max(500).optional()
@@ -26,6 +27,8 @@ const schema = z.object({
   vatId: z.union([z.string().regex(/^[A-Za-z0-9 ]{4,32}$/, '4–32 letters or digits'), z.literal('')]).optional(),
   paymentTerms: opt,
   bankAccountRef: opt,
+  iban: z.string().optional().refine((v) => !v || isValidIban(v), 'Not a valid IBAN (check the digits)'),
+  bic: z.string().optional().refine((v) => !v || isValidBic(v), '8 or 11 letters and digits'),
   category: opt,
   notes: z.string().max(2000).optional(),
 })
@@ -55,7 +58,9 @@ export function SupplierForm({ initial, onClose, onSaved }: { initial?: Supplier
           {text('country', 'Country (ISO)', { maxLength: 2 })}
           {text('vatId', 'VAT ID')}
           {text('paymentTerms', 'Payment terms')}
-          {text('bankAccountRef', 'Bank account reference')}
+          {text('iban', 'IBAN', { autoComplete: 'off' })}
+          {text('bic', 'BIC (optional)', { autoComplete: 'off', maxLength: 11 })}
+          {text('bankAccountRef', 'Other bank reference')}
         </div>
         <Field label="Address">{(id) => <Textarea id={id} {...f.register('address')} />}</Field>
         <Field label="Notes">{(id) => <Textarea id={id} {...f.register('notes')} />}</Field>
@@ -136,7 +141,7 @@ function Detail() {
           )} />
           <div className="space-y-4">
             <ErrorLine message={setStatus.message ?? archive.message} />
-            <Card title="Details"><DL items={[['Trading name', s.tradingName], ['Contact', s.contactPerson], ['E-mail', s.email], ['Phone', s.phone], ['Country', s.country], ['VAT ID', s.vatId], ['Payment terms', s.paymentTerms], ['Category', s.category], ['Bank reference', s.bankAccountRef], ['Address', s.address], ['Notes', s.notes]]} /></Card>
+            <Card title="Details"><DL items={[['Trading name', s.tradingName], ['Contact', s.contactPerson], ['E-mail', s.email], ['Phone', s.phone], ['Country', s.country], ['VAT ID', s.vatId], ['Payment terms', s.paymentTerms], ['Category', s.category], ['IBAN', formatIban(s.iban) || '–'], ['BIC', s.bic], ['Other bank reference', s.bankAccountRef], ['Address', s.address], ['Notes', s.notes]]} /></Card>
             {h.data && (
               <Card title="Purchase history">
                 <DL items={[['Orders', h.data.orderCount], ['Open orders', h.data.openOrders], ['Committed spend', money(h.data.committedSpend)]]} />

@@ -37,9 +37,12 @@ public class PurchaseOrderService {
     private final UserDirectory users;
     private final WorkflowService workflow;
     private final AuditService audit;
+    private final com.orbis.budget.BudgetService budgets;
 
     public PurchaseOrderService(PurchaseOrderRepository orders, HistoryRepository history, RequisitionService requisitions, SupplierService suppliers,
-                                DocumentNumbers numbers, OrganizationSettings org, UserDirectory users, WorkflowService workflow, AuditService audit) {
+                                DocumentNumbers numbers, OrganizationSettings org, UserDirectory users, WorkflowService workflow, AuditService audit,
+                                com.orbis.budget.BudgetService budgets) {
+        this.budgets = budgets;
         this.orders = orders;
         this.history = history;
         this.requisitions = requisitions;
@@ -56,9 +59,10 @@ public class PurchaseOrderService {
     public PurchaseOrderView create(PurchaseOrderRequest r) {
         UUID tid = TenantContext.requireTenantId();
         SupplierRef s = suppliers.requireActive(r.supplierId());
-        PurchaseOrder po = new PurchaseOrder(tid, numbers.yearly(tid, "PO"), s.id(), TenantContext.currentUserId(), org.profile(tid).currency());
+        PurchaseOrder po = new PurchaseOrder(tid, numbers.yearly(tid, "PO"), s.id(), TenantContext.currentUserId(), r.currency() != null ? r.currency() : org.profile(tid).currency());
         po.apply(r.orderDate() == null ? LocalDate.now(ZoneOffset.UTC) : r.orderDate(), r.expectedDeliveryDate(), r.deliveryAddress(),
                 r.paymentTerms() != null ? r.paymentTerms() : s.paymentTerms(), lineInputs(r));
+        po.setDepartment(r.department());
         orders.save(po);
         log(po, null, PurchaseOrderStatus.DRAFT, "Created");
         audit.record(tid, TenantContext.currentUserId(), "PURCHASE_ORDER_CREATED", "PurchaseOrder", po.getId(), null,
@@ -78,6 +82,7 @@ public class PurchaseOrderService {
         po.apply(LocalDate.now(ZoneOffset.UTC), r.expectedDeliveryDate() != null ? r.expectedDeliveryDate() : pr.getRequiredDate(), r.deliveryAddress(),
                 r.paymentTerms() != null ? r.paymentTerms() : s.paymentTerms(), lines);
         po.linkRequisition(pr.getId());
+        po.setDepartment(pr.getDepartment());
         orders.save(po);
         requisitions.markConverted(pr, po.getNumber());
         log(po, null, PurchaseOrderStatus.DRAFT, "Created from " + pr.getNumber());
@@ -93,8 +98,10 @@ public class PurchaseOrderService {
         if (po.getStatus() != PurchaseOrderStatus.DRAFT) throw BusinessException.conflict("NOT_EDITABLE", "Only draft purchase orders can be edited");
         SupplierRef s = suppliers.requireActive(r.supplierId());
         po.changeSupplier(s.id());
+        if (r.currency() != null) po.changeCurrency(r.currency());
         po.apply(r.orderDate() == null ? po.getOrderDate() : r.orderDate(), r.expectedDeliveryDate(), r.deliveryAddress(),
                 r.paymentTerms() != null ? r.paymentTerms() : s.paymentTerms(), lineInputs(r));
+        if (po.getRequisitionId() == null || r.department() != null) po.setDepartment(r.department());
         audit.record(po.getTenantId(), TenantContext.currentUserId(), "PURCHASE_ORDER_UPDATED", "PurchaseOrder", id, null,
                 Map.of("number", po.getNumber(), "total", po.getGrandTotal()));
         return view(po);
@@ -106,9 +113,12 @@ public class PurchaseOrderService {
         PurchaseOrder po = load(id);
         suppliers.requireActive(po.getSupplierId());
         PurchaseOrderStatus from = po.getStatus();
+        var budget = budgets.checkSubmission(po.getDepartment(), po.getOrderDate(), po.getGrandTotal(), po.getCurrency(), "PURCHASE_ORDER", po.getId(), po.getNumber());
         po.transitionTo(PurchaseOrderStatus.PENDING_APPROVAL);
         workflow.start(WorkflowEntity.PURCHASE_ORDER, po.getId(), po.getNumber(), po.getGrandTotal(), po.getCurrency());
-        log(po, from, PurchaseOrderStatus.PENDING_APPROVAL, "Submitted for approval");
+        log(po, from, PurchaseOrderStatus.PENDING_APPROVAL, budget != null && budget.overBudget()
+                ? "Submitted for approval (over the " + budget.department() + " budget: " + budget.remaining().max(java.math.BigDecimal.ZERO).toPlainString() + " left)"
+                : "Submitted for approval");
         audit.record(po.getTenantId(), TenantContext.currentUserId(), "PURCHASE_ORDER_SUBMITTED", "PurchaseOrder", id, null,
                 Map.of("number", po.getNumber(), "total", po.getGrandTotal()));
         return view(po);
@@ -316,6 +326,6 @@ public class PurchaseOrderService {
                 p.getExpectedDeliveryDate(), p.getDeliveryAddress(), p.getCurrency(), p.getPaymentTerms(), p.getSubtotal(), p.getTaxTotal(), p.getGrandTotal(),
                 p.getCreatedBy(), p.getSentAt(),
                 p.getLines().stream().map(l -> new PoLineView(l.getId(), l.getLineNo(), l.getDescription(), l.getSku(), l.getQuantity(), l.getUnitPrice(), l.getTaxRate(),
-                        l.getLineSubtotal(), l.getLineTax(), l.getLineTotal())).toList(), p.getCreatedAt(), p.getUpdatedAt());
+                        l.getLineSubtotal(), l.getLineTax(), l.getLineTotal())).toList(), p.getCreatedAt(), p.getUpdatedAt(), p.getDepartment());
     }
 }

@@ -20,6 +20,8 @@ interface InvoiceRepository extends TenantRepository<Invoice> {
     @Query("select i from Invoice i where i.id = :id and i.tenantId = :tenantId")
     Optional<Invoice> lockByIdAndTenantId(@Param("id") UUID id, @Param("tenantId") UUID tenantId);
 
+    List<Invoice> findByTenantIdAndStatusOrderByDueDateAscNumberAsc(UUID tenantId, InvoiceStatus status);
+
     boolean existsByTenantIdAndSupplierIdAndSupplierInvoiceKeyAndStatusNotAndIdNot(UUID tenantId, UUID supplierId, String key, InvoiceStatus status, UUID id);
 
     @Query("""

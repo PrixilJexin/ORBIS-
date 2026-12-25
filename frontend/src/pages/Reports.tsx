@@ -5,6 +5,7 @@ import { api, download, qs } from '../lib/api'
 import { useAction } from '../lib/hooks'
 import { isoDay, label, money } from '../lib/format'
 import { Button, Card, Empty, Field, Input, PageHeader, Stat, Table, Tabs, Td } from '../components/ui'
+import { useBaseCurrency } from '../lib/hooks'
 import { ErrorLine, QueryState } from '../components/Shared'
 
 type Row = Record<string, string | number | null>
@@ -34,7 +35,8 @@ function Chart({ title, rows, x, bars, format }: { title: string; rows: Row[] | 
 function Procurement({ qsr }: { qsr: string }) {
   const q = useQuery({ queryKey: ['analytics', 'procurement', qsr], queryFn: () => api<Record<string, Row[]>>(`/api/v1/analytics/procurement${qsr}`) })
   const d = q.data
-  const eur = (n: number) => money(n)
+  const cur = useBaseCurrency()
+  const eur = (n: number) => money(n, cur)
   return (
     <QueryState q={q}>
       <div className="grid gap-4 lg:grid-cols-2">
@@ -69,14 +71,15 @@ function Procurement({ qsr }: { qsr: string }) {
 function Inventory({ qsr }: { qsr: string }) {
   const q = useQuery({ queryKey: ['analytics', 'inventory', qsr], queryFn: () => api<Record<string, Row[] | number | string>>(`/api/v1/analytics/inventory${qsr}`) })
   const d = q.data
+  const cur = useBaseCurrency()
   return (
     <QueryState q={q}>
       <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Stat title="Total stock value" value={money(d?.totalValue as string)} />
+        <Stat title="Total stock value" value={money(d?.totalValue as string, cur)} />
         <Stat title="Low-stock products" value={String(d?.lowStockProducts ?? 0)} tone={num(d?.lowStockProducts) ? 'amber' : undefined} />
       </div>
       <div className="grid gap-4 lg:grid-cols-2">
-        <Chart title="Valuation by category" rows={d?.valuationByCategory as Row[]} x="category" bars={[{ key: 'value', name: 'Value', color: '#4f46e5' }]} format={(n) => money(n)} />
+        <Chart title="Valuation by category" rows={d?.valuationByCategory as Row[]} x="category" bars={[{ key: 'value', name: 'Value', color: '#4f46e5' }]} format={(n) => money(n, cur)} />
         <Chart title="Movements by type" rows={d?.movementsByType as Row[]} x="type" bars={[{ key: 'movements', name: 'Movements', color: '#0891b2' }]} />
         <Chart title="Most consumed products" rows={d?.topConsumed as Row[]} x="sku" bars={[{ key: 'quantity', name: 'Quantity', color: '#7c3aed' }]} />
       </div>
@@ -87,18 +90,20 @@ function Inventory({ qsr }: { qsr: string }) {
 function Finance({ qsr }: { qsr: string }) {
   const q = useQuery({ queryKey: ['analytics', 'finance', qsr], queryFn: () => api<Record<string, Row[] | number | string>>(`/api/v1/analytics/finance${qsr}`) })
   const d = q.data
+  const cur = useBaseCurrency()
   return (
     <QueryState q={q}>
       <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Stat title="Paid in period" value={money(d?.paidInPeriod as string)} />
+        <Stat title="Paid in period" value={money(d?.paidInPeriod as string, cur)} />
         <Stat title="Invoices in period" value={String(d?.invoicesInPeriod ?? 0)} />
         <Stat title="Invoices with exceptions" value={String(d?.invoicesWithExceptions ?? 0)} />
         <Stat title="Exception rate" value={`${d?.exceptionRatePercent ?? 0}%`} />
       </div>
       <div className="grid gap-4 lg:grid-cols-2">
-        <Chart title="Invoices by status" rows={d?.invoicesByStatus as Row[]} x="status" bars={[{ key: 'total', name: 'Total', color: '#4f46e5' }]} format={(n) => money(n)} />
-        <Chart title="Payables aging" rows={d?.payablesAging as Row[]} x="bucket" bars={[{ key: 'total', name: 'Total', color: '#dc2626' }]} format={(n) => money(n)} />
+        <Chart title="Invoices by status" rows={d?.invoicesByStatus as Row[]} x="status" bars={[{ key: 'total', name: 'Total', color: '#4f46e5' }]} format={(n) => money(n, cur)} />
+        <Chart title="Payables aging" rows={d?.payablesAging as Row[]} x="bucket" bars={[{ key: 'total', name: 'Total', color: '#dc2626' }]} format={(n) => money(n, cur)} />
         <Chart title="Match exceptions by cause" rows={d?.exceptionsByCode as Row[]} x="code" bars={[{ key: 'count', name: 'Exceptions', color: '#f59e0b' }]} />
+        <Chart title="Spend without a purchase order, by category (net)" rows={d?.nonPoSpendByCategory as Row[]} x="category" bars={[{ key: 'net', name: 'Net', color: '#0d9488' }]} format={(n) => money(n, cur)} />
       </div>
     </QueryState>
   )

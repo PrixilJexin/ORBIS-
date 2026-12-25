@@ -5,6 +5,7 @@ import { useAuth } from '../auth/AuthContext'
 import { money } from '../lib/format'
 import type { InboxItem } from '../lib/types'
 import { Card, PageHeader, Stat } from '../components/ui'
+import { useBaseCurrency } from '../lib/hooks'
 import { QueryState } from '../components/Shared'
 
 interface Overview {
@@ -19,11 +20,13 @@ interface Overview {
   inventoryValue: string
   lowStockProducts: number
   outOfStockProducts: number
+  unconvertedDocuments?: number
 }
 
 function Kpis() {
   const q = useQuery({ queryKey: ['analytics', 'overview'], queryFn: () => api<Overview>('/api/v1/analytics/overview') })
   const d = q.data
+  const cur = useBaseCurrency()
   return (
     <QueryState q={q}>
       {d && (
@@ -31,14 +34,15 @@ function Kpis() {
           <Stat title="Open requisitions" value={d.openRequisitions} />
           <Stat title="Pending approvals" value={d.pendingApprovals} />
           <Stat title="Open purchase orders" value={d.openPurchaseOrders} />
-          <Stat title="Spend (last 90 days)" value={money(d.spendInPeriod)} />
+          <Stat title="Spend (last 90 days)" value={money(d.spendInPeriod, cur)} />
           <Stat title="Invoices awaiting approval" value={d.invoicesAwaitingApproval} />
           <Stat title="Invoices with match exceptions" value={d.invoicesWithMatchExceptions} tone={d.invoicesWithMatchExceptions ? 'red' : undefined} />
-          <Stat title="Payables outstanding" value={money(d.payablesOutstanding)} />
-          <Stat title="Payables overdue" value={money(d.payablesOverdue)} tone={Number(d.payablesOverdue) > 0 ? 'red' : undefined} />
-          <Stat title="Inventory value" value={money(d.inventoryValue)} />
+          <Stat title="Payables outstanding" value={money(d.payablesOutstanding, cur)} />
+          <Stat title="Payables overdue" value={money(d.payablesOverdue, cur)} tone={Number(d.payablesOverdue) > 0 ? 'red' : undefined} />
+          <Stat title="Inventory value" value={money(d.inventoryValue, cur)} />
           <Stat title="Low stock products" value={d.lowStockProducts} tone={d.lowStockProducts ? 'amber' : undefined} />
           <Stat title="Out of stock" value={d.outOfStockProducts} tone={d.outOfStockProducts ? 'red' : undefined} />
+          {!!d.unconvertedDocuments && <p className="col-span-full text-xs text-amber-700">{d.unconvertedDocuments} order(s) or invoice(s) in a foreign currency have no exchange rate and are not included in the amounts. Add the rates in Settings → Organization.</p>}
         </div>
       )}
     </QueryState>

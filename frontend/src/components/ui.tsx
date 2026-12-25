@@ -90,7 +90,7 @@ const tones: Record<string, string> = {
 }
 const statusTone: Record<string, string> = {
   APPROVED: 'green', ACTIVE: 'green', PAID: 'green', FULLY_RECEIVED: 'green', DELIVERED: 'green', OVERRIDDEN: 'green', SETTLED: 'green', CLOSED: 'slate',
-  REJECTED: 'red', CANCELLED: 'red', DELETION_PENDING: 'red', BLOCKED: 'red', MATCH_EXCEPTION: 'red', FAILED: 'red', OPEN: 'red', OUT_OF_STOCK: 'red',
+  REJECTED: 'red', CANCELLED: 'red', DELETION_PENDING: 'red', CONFIRMED: 'green', BLOCKED: 'red', MATCH_EXCEPTION: 'red', FAILED: 'red', OPEN: 'red', OUT_OF_STOCK: 'red',
   PENDING_APPROVAL: 'amber', SUBMITTED: 'amber', UNDER_REVIEW: 'amber', PENDING: 'amber', INFO_REQUESTED: 'amber', PARTIALLY_RECEIVED: 'amber', INACTIVE: 'amber',
   SENT: 'blue', CONVERTED_TO_PURCHASE_ORDER: 'blue',
 }

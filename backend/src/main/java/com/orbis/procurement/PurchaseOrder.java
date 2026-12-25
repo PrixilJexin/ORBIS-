@@ -24,6 +24,7 @@ public class PurchaseOrder extends TenantOwnedEntity {
     @Column(name = "delivery_address") private String deliveryAddress;
     @JdbcTypeCode(SqlTypes.CHAR) @Column(nullable = false, length = 3) private String currency;
     @Column(name = "payment_terms") private String paymentTerms;
+    private String department;
     @Column(nullable = false) private BigDecimal subtotal = BigDecimal.ZERO;
     @Column(name = "tax_total", nullable = false) private BigDecimal taxTotal = BigDecimal.ZERO;
     @Column(name = "grand_total", nullable = false) private BigDecimal grandTotal = BigDecimal.ZERO;
@@ -65,6 +66,9 @@ public class PurchaseOrder extends TenantOwnedEntity {
     }
 
     public void linkRequisition(UUID id) { requisitionId = id; }
+    public void changeCurrency(String c) { currency = c; }
+    public void setDepartment(String d) { department = d == null || d.isBlank() ? null : d.trim(); }
+    public String getDepartment() { return department; }
     public void changeSupplier(UUID id) { supplierId = id; }
 
     public String getNumber() { return number; }

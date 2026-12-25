@@ -21,7 +21,7 @@ public class CreditNote extends TenantOwnedEntity {
     @Column(nullable = false) private String number;
     @Column(name = "invoice_id", nullable = false) private UUID invoiceId;
     @Column(name = "supplier_id", nullable = false) private UUID supplierId;
-    @Column(name = "purchase_order_id", nullable = false) private UUID purchaseOrderId;
+    @Column(name = "purchase_order_id") private UUID purchaseOrderId;
     @Column(name = "supplier_credit_number", nullable = false) private String supplierCreditNumber;
     @Column(name = "supplier_credit_key", nullable = false) private String supplierCreditKey;
     @Column(name = "credit_date", nullable = false) private LocalDate creditDate;

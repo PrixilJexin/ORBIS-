@@ -21,6 +21,8 @@ public class Supplier extends TenantOwnedEntity {
     @Column(name = "vat_id") private String vatId;
     @Column(name = "payment_terms") private String paymentTerms;
     @Column(name = "bank_account_ref") private String bankAccountRef;
+    private String iban;
+    private String bic;
     private String category;
     @Enumerated(EnumType.STRING) @Column(nullable = false) private SupplierStatus status = SupplierStatus.ACTIVE;
     private String notes;
@@ -44,6 +46,8 @@ public class Supplier extends TenantOwnedEntity {
         vatId = r.vatId();
         paymentTerms = r.paymentTerms();
         bankAccountRef = r.bankAccountRef();
+        iban = com.orbis.common.BankAccount.requireIban(r.iban());
+        bic = com.orbis.common.BankAccount.requireBic(r.bic());
         category = r.category();
         notes = r.notes();
     }
@@ -62,6 +66,8 @@ public class Supplier extends TenantOwnedEntity {
     public String getVatId() { return vatId; }
     public String getPaymentTerms() { return paymentTerms; }
     public String getBankAccountRef() { return bankAccountRef; }
+    public String getIban() { return iban; }
+    public String getBic() { return bic; }
     public String getCategory() { return category; }
     public SupplierStatus getStatus() { return status; }
     public String getNotes() { return notes; }

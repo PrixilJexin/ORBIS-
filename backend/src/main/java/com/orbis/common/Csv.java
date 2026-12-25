@@ -1,13 +1,13 @@
-package com.orbis.analytics;
+package com.orbis.common;
 
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 
 /** RFC 4180 CSV with protection against spreadsheet formula injection in text cells. */
-final class Csv {
+public final class Csv {
     private Csv() {}
 
-    static byte[] render(List<String> headers, List<List<Object>> rows) {
+    public static byte[] render(List<String> headers, List<List<Object>> rows) {
         StringBuilder sb = new StringBuilder("\uFEFF");
         sb.append(String.join(",", headers.stream().map(h -> cell(h, true)).toList())).append("\r\n");
         for (List<Object> row : rows) {
@@ -16,7 +16,7 @@ final class Csv {
         return sb.toString().getBytes(StandardCharsets.UTF_8);
     }
 
-    static String cell(Object v, boolean header) {
+    public static String cell(Object v, boolean header) {
         if (v == null) return "";
         boolean numeric = v instanceof Number;
         String s = v instanceof java.math.BigDecimal d ? d.stripTrailingZeros().setScale(Math.max(d.stripTrailingZeros().scale(), 2)).toPlainString() : v.toString();

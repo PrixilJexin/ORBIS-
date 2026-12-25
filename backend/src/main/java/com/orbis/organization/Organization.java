@@ -21,6 +21,7 @@ public class Organization {
     @Column(name = "segregation_of_duties", nullable = false) private boolean segregationOfDuties = true;
     @Column(name = "allow_negative_stock", nullable = false) private boolean allowNegativeStock = false;
     @Column(name = "require_mfa", nullable = false) private boolean requireMfa = false;
+    @Column(name = "budget_blocking", nullable = false) private boolean budgetBlocking = false;
     @Column(name = "price_tolerance_percent", nullable = false) private java.math.BigDecimal priceTolerancePercent = new java.math.BigDecimal("2.00");
     @Enumerated(EnumType.STRING) @Column(nullable = false) private OrganizationStatus status = OrganizationStatus.ACTIVE;
     @Column(name = "deletion_requested_at") private java.time.Instant deletionRequestedAt;
@@ -56,6 +57,8 @@ public class Organization {
     public boolean isAllowNegativeStock() { return allowNegativeStock; }
     public boolean isRequireMfa() { return requireMfa; }
     public void setRequireMfa(boolean v) { requireMfa = v; }
+    public boolean isBudgetBlocking() { return budgetBlocking; }
+    public void setBudgetBlocking(boolean v) { budgetBlocking = v; }
     public void setAllowNegativeStock(boolean v) { allowNegativeStock = v; }
     public OrganizationStatus getStatus() { return status; }
     public java.time.Instant getDeletionRequestedAt() { return deletionRequestedAt; }
@@ -64,6 +67,12 @@ public class Organization {
     public void cancelDeletion() { status = OrganizationStatus.ACTIVE; deletionRequestedAt = null; purgeAfter = null; }
     public Instant getCreatedAt() { return createdAt; }
     public void setStatus(OrganizationStatus s) { status = s; }
+
+    @Column(name = "iban") private String iban;
+    @Column(name = "bic") private String bic;
+    public String getIban() { return iban; }
+    public String getBic() { return bic; }
+    public void setBankAccount(String iban, String bic) { this.iban = iban; this.bic = bic; }
 
     public void updateProfile(String legalName, String country, String currency, String timeZone,
                               String taxId, String address, String contactEmail, String contactPhone) {

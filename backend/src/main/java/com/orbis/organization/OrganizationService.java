@@ -62,7 +62,28 @@ public class OrganizationService {
         if (r.allowNegativeStock() != null) o.setAllowNegativeStock(r.allowNegativeStock());
         if (r.priceTolerancePercent() != null) o.setPriceTolerancePercent(r.priceTolerancePercent());
         if (r.requireMfa() != null) o.setRequireMfa(r.requireMfa());
+        if (r.budgetBlocking() != null) o.setBudgetBlocking(r.budgetBlocking());
         audit.record(tid, TenantContext.currentUserId(), "ORGANIZATION_SETTINGS_CHANGED", "Organization", tid, before, snapshot(o));
+        return OrganizationView.of(o);
+    }
+
+    /** The account supplier payments are made from; changing it is audited because it decides where money leaves. */
+    @PreAuthorize("hasAuthority('ORG_MANAGE')")
+    @Transactional
+    public OrganizationView setBankAccount(BankAccountRequest r) {
+        UUID tid = TenantContext.requireTenantId();
+        Organization o = orgs.findById(tid).orElseThrow(() -> BusinessException.notFound("Organization"));
+        String iban = com.orbis.common.BankAccount.requireIban(r.iban());
+        String bic = com.orbis.common.BankAccount.requireBic(r.bic());
+        if (iban == null && bic != null) throw BusinessException.rule("IBAN_REQUIRED", "Enter the IBAN together with the BIC");
+        Map<String, Object> before = new java.util.HashMap<>();
+        before.put("iban", o.getIban());
+        before.put("bic", o.getBic());
+        o.setBankAccount(iban, bic);
+        Map<String, Object> after = new java.util.HashMap<>();
+        after.put("iban", iban);
+        after.put("bic", bic);
+        audit.record(tid, TenantContext.currentUserId(), "ORGANIZATION_BANK_ACCOUNT_CHANGED", "Organization", tid, before, after);
         return OrganizationView.of(o);
     }
 

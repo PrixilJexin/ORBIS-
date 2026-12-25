@@ -11,6 +11,7 @@ import { date, isoDay, label, money, qty } from '../lib/format'
 import type { HistoryItem, Page, PurchaseOrder, PurchaseOrderSummary, Supplier } from '../lib/types'
 import { Button, Card, DL, Empty, Field, Input, Modal, PageHeader, Pager, Select, StatusBadge, Table, Td } from '../components/ui'
 import { ApprovalTrail, CommentDialog, ErrorLine, History, QueryState } from '../components/Shared'
+import { BudgetHint } from '../components/BudgetHint'
 import { decimal, plain } from '../lib/validation'
 
 const schema = z.object({
@@ -19,6 +20,8 @@ const schema = z.object({
   expectedDeliveryDate: z.string().optional(),
   deliveryAddress: z.string().max(500).optional(),
   paymentTerms: z.string().max(64).optional(),
+  department: z.string().max(100).optional(),
+  currency: z.string().regex(/^[A-Z]{3}$/, 'Three capital letters, e.g. USD').or(z.literal('')).optional(),
   lines: z.array(z.object({
     description: z.string().min(1, 'Required').max(300),
     sku: z.string().max(64).optional(),
@@ -34,13 +37,13 @@ function OrderForm({ initial, onClose, onSaved }: { initial?: PurchaseOrder; onC
   const f = useForm<Form>({
     resolver: zodResolver(schema),
     defaultValues: initial
-      ? { supplierId: initial.supplierId, orderDate: initial.orderDate, expectedDeliveryDate: initial.expectedDeliveryDate ?? '', deliveryAddress: initial.deliveryAddress ?? '', paymentTerms: initial.paymentTerms ?? '', lines: initial.lines.map((l) => ({ description: l.description, sku: l.sku ?? '', quantity: plain(l.quantity), unitPrice: plain(l.unitPrice), taxRate: plain(l.taxRate) })) }
+      ? { supplierId: initial.supplierId, orderDate: initial.orderDate, expectedDeliveryDate: initial.expectedDeliveryDate ?? '', deliveryAddress: initial.deliveryAddress ?? '', paymentTerms: initial.paymentTerms ?? '', department: initial.department ?? '', currency: initial.currency, lines: initial.lines.map((l) => ({ description: l.description, sku: l.sku ?? '', quantity: plain(l.quantity), unitPrice: plain(l.unitPrice), taxRate: plain(l.taxRate) })) }
       : { orderDate: isoDay(), lines: [{ description: '', quantity: '1', unitPrice: '0', taxRate: '19' }] },
   })
   const lines = useFieldArray({ control: f.control, name: 'lines' })
   const save = useAction(
     (v: Form) => {
-      const body = { ...v, expectedDeliveryDate: v.expectedDeliveryDate || null, deliveryAddress: v.deliveryAddress || null, paymentTerms: v.paymentTerms || null, lines: v.lines.map((l) => ({ ...l, sku: l.sku || null })) }
+      const body = { ...v, expectedDeliveryDate: v.expectedDeliveryDate || null, deliveryAddress: v.deliveryAddress || null, paymentTerms: v.paymentTerms || null, department: v.department || null, currency: v.currency || null, lines: v.lines.map((l) => ({ ...l, sku: l.sku || null })) }
       return initial ? put<PurchaseOrder>(`/api/v1/purchase-orders/${initial.id}`, body) : post<PurchaseOrder>('/api/v1/purchase-orders', body)
     },
     [['purchase-orders']],
@@ -53,10 +56,13 @@ function OrderForm({ initial, onClose, onSaved }: { initial?: PurchaseOrder; onC
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label="Supplier" error={e.supplierId?.message}>{(id) => <Select id={id} {...f.register('supplierId')}><option value="">Choose…</option>{suppliers.data?.items.map((s) => <option key={s.id} value={s.id}>{s.code} – {s.legalName}</option>)}</Select>}</Field>
           <Field label="Payment terms">{(id) => <Input id={id} {...f.register('paymentTerms')} />}</Field>
+          <Field label="Department (budget)">{(id) => <Input id={id} {...f.register('department')} />}</Field>
+          <Field label="Currency" hint="Leave empty for the organization's currency" error={f.formState.errors.currency?.message}>{(id) => <Input id={id} maxLength={3} placeholder="EUR" {...f.register('currency', { setValueAs: (x: string) => (x ?? '').toUpperCase() })} />}</Field>
           <Field label="Order date" error={e.orderDate?.message}>{(id) => <Input id={id} type="date" {...f.register('orderDate')} />}</Field>
           <Field label="Expected delivery">{(id) => <Input id={id} type="date" {...f.register('expectedDeliveryDate')} />}</Field>
         </div>
         <Field label="Delivery address">{(id) => <Input id={id} {...f.register('deliveryAddress')} />}</Field>
+        <BudgetHint department={f.watch('department')} date={f.watch('orderDate')} amount={(f.watch('lines') ?? []).reduce((s, l) => s + (Number(l.quantity) || 0) * (Number(l.unitPrice) || 0) * (1 + (Number(l.taxRate) || 0) / 100), 0)} />
         <fieldset className="space-y-2">
           <legend className="text-xs font-medium text-slate-700">Order lines</legend>
           {lines.fields.map((field, i) => (
@@ -117,7 +123,7 @@ function Detail() {
           } />
           <div className="space-y-4">
             <ErrorLine message={act.message ?? pdf.message} />
-            <Card title="Details"><DL items={[['Supplier', can('SUPPLIER_READ') ? <Link className="text-indigo-700 hover:underline" to={`/suppliers/${p.supplierId}`}>{p.supplierName}</Link> : p.supplierName], ['Order date', date(p.orderDate)], ['Expected delivery', date(p.expectedDeliveryDate)], ['Payment terms', p.paymentTerms], ['Delivery address', p.deliveryAddress], ['Sent', date(p.sentAt)]]} /></Card>
+            <Card title="Details"><DL items={[['Supplier', can('SUPPLIER_READ') ? <Link className="text-indigo-700 hover:underline" to={`/suppliers/${p.supplierId}`}>{p.supplierName}</Link> : p.supplierName], ['Order date', date(p.orderDate)], ['Expected delivery', date(p.expectedDeliveryDate)], ['Payment terms', p.paymentTerms], ['Department', p.department], ['Delivery address', p.deliveryAddress], ['Sent', date(p.sentAt)]]} /></Card>
             <Card title="Order lines">
               <Table head={['#', 'Description', 'SKU', 'Quantity', 'Unit price', 'Tax %', 'Net', 'Tax', 'Total']}>
                 {p.lines.map((l) => <tr key={l.id}><Td>{l.lineNo}</Td><Td>{l.description}</Td><Td>{l.sku ?? '–'}</Td><Td>{qty(l.quantity)}</Td><Td>{money(l.unitPrice, p.currency)}</Td><Td>{qty(l.taxRate)}</Td><Td>{money(l.lineSubtotal, p.currency)}</Td><Td>{money(l.lineTax, p.currency)}</Td><Td>{money(l.lineTotal, p.currency)}</Td></tr>)}

@@ -53,11 +53,13 @@ public class InvoiceService {
     private final AuditService audit;
     private final com.orbis.notification.NotificationService notifications;
     private final CreditNoteRepository creditNotes;
+    private final com.orbis.budget.BudgetService budgets;
 
     public InvoiceService(InvoiceRepository invoices, InvoiceExceptionRepository exceptions, InvoiceHistoryRepository history, PurchaseOrderService orders,
                           GoodsReceiptService receipts, SupplierService suppliers, WorkflowService workflow, DocumentNumbers numbers, UserDirectory users,
                           OrganizationSettings org, AuditService audit, com.orbis.notification.NotificationService notifications,
-                          CreditNoteRepository creditNotes) {
+                          CreditNoteRepository creditNotes, com.orbis.budget.BudgetService budgets) {
+        this.budgets = budgets;
         this.invoices = invoices;
         this.exceptions = exceptions;
         this.history = history;
@@ -79,16 +81,34 @@ public class InvoiceService {
     @Transactional
     public InvoiceView create(InvoiceRequest r) {
         UUID tid = TenantContext.requireTenantId();
-        InvoiceableOrder po = orders.invoiceable(r.purchaseOrderId());
-        po.requireInvoiceable();
-        List<Invoice.LineInput> lines = validate(r, po);
-        requireNumberFree(tid, po.supplierId(), r.supplierInvoiceNumber(), null);
-        Invoice inv = new Invoice(tid, numbers.yearly(tid, "INV"), po.supplierId(), po.id(), po.currency(), TenantContext.currentUserId());
-        inv.apply(r.supplierInvoiceNumber(), r.invoiceDate(), r.dueDate(), r.declaredTotal(), blankToNull(r.notes()), lines);
+        Invoice inv;
+        String poNumber;
+        if (r.purchaseOrderId() != null) {
+            if (r.supplierId() != null || r.currency() != null || r.department() != null) {
+                throw BusinessException.rule("SUPPLIER_FROM_ORDER", "Supplier, currency and department of an invoice come from its purchase order; leave them out");
+            }
+            InvoiceableOrder po = orders.invoiceable(r.purchaseOrderId());
+            po.requireInvoiceable();
+            List<Invoice.LineInput> lines = validate(r, po);
+            requireNumberFree(tid, po.supplierId(), r.supplierInvoiceNumber(), null);
+            inv = new Invoice(tid, numbers.yearly(tid, "INV"), po.supplierId(), po.id(), po.currency(), TenantContext.currentUserId());
+            inv.apply(r.supplierInvoiceNumber(), r.invoiceDate(), r.dueDate(), r.declaredTotal(), blankToNull(r.notes()), lines);
+            poNumber = po.number();
+        } else {
+            if (r.supplierId() == null) throw BusinessException.rule("SUPPLIER_REQUIRED", "Choose a supplier, or a purchase order to invoice");
+            UUID supplierId = suppliers.requireActive(r.supplierId()).id();
+            List<Invoice.LineInput> lines = validateNonPo(r);
+            requireNumberFree(tid, supplierId, r.supplierInvoiceNumber(), null);
+            String currency = r.currency() != null ? r.currency() : org.currency(tid);
+            inv = new Invoice(tid, numbers.yearly(tid, "INV"), supplierId, null, currency, TenantContext.currentUserId());
+            inv.apply(r.supplierInvoiceNumber(), r.invoiceDate(), r.dueDate(), r.declaredTotal(), blankToNull(r.notes()), lines);
+            inv.setDepartment(r.department());
+            poNumber = "none";
+        }
         invoices.save(inv);
         log(inv, null, InvoiceStatus.DRAFT, "Created");
         audit.record(tid, TenantContext.currentUserId(), "INVOICE_CREATED", "Invoice", inv.getId(), null,
-                Map.of("number", inv.getNumber(), "supplierInvoiceNumber", inv.getSupplierInvoiceNumber(), "total", inv.getGrandTotal(), "purchaseOrder", po.number()));
+                Map.of("number", inv.getNumber(), "supplierInvoiceNumber", inv.getSupplierInvoiceNumber(), "total", inv.getGrandTotal(), "purchaseOrder", poNumber));
         return view(inv);
     }
 
@@ -98,11 +118,23 @@ public class InvoiceService {
         UUID tid = TenantContext.requireTenantId();
         Invoice inv = load(id);
         if (!inv.getStatus().editable()) throw BusinessException.conflict("NOT_EDITABLE", "An invoice in status " + inv.getStatus() + " can no longer be edited");
-        if (!inv.getPurchaseOrderId().equals(r.purchaseOrderId())) throw BusinessException.rule("PO_CHANGE_NOT_ALLOWED", "The purchase order of an invoice cannot be changed");
-        InvoiceableOrder po = orders.invoiceable(inv.getPurchaseOrderId());
-        po.requireInvoiceable();
-        List<Invoice.LineInput> lines = validate(r, po);
-        requireNumberFree(tid, po.supplierId(), r.supplierInvoiceNumber(), inv.getId());
+        if (!Objects.equals(inv.getPurchaseOrderId(), r.purchaseOrderId())) throw BusinessException.rule("PO_CHANGE_NOT_ALLOWED", "The purchase order of an invoice cannot be changed");
+        List<Invoice.LineInput> lines;
+        if (inv.hasPurchaseOrder()) {
+            InvoiceableOrder po = orders.invoiceable(inv.getPurchaseOrderId());
+            po.requireInvoiceable();
+            lines = validate(r, po);
+        } else {
+            if (r.supplierId() != null && !r.supplierId().equals(inv.getSupplierId())) {
+                throw BusinessException.rule("SUPPLIER_CHANGE_NOT_ALLOWED", "The supplier of an invoice cannot be changed; cancel it and enter a new one");
+            }
+            if (r.currency() != null && !r.currency().equals(inv.getCurrency())) {
+                throw BusinessException.rule("CURRENCY_CHANGE_NOT_ALLOWED", "The currency of an invoice cannot be changed; cancel it and enter a new one");
+            }
+            lines = validateNonPo(r);
+            inv.setDepartment(r.department());
+        }
+        requireNumberFree(tid, inv.getSupplierId(), r.supplierInvoiceNumber(), inv.getId());
         inv.apply(r.supplierInvoiceNumber(), r.invoiceDate(), r.dueDate(), r.declaredTotal(), blankToNull(r.notes()), lines);
         // Content changed: earlier matching results (and any overrides granted for them) no longer apply.
         exceptions.deleteByTenantIdAndInvoiceId(tid, inv.getId());
@@ -122,7 +154,7 @@ public class InvoiceService {
         Invoice inv = load(id);
         if (!inv.getStatus().editable()) throw BusinessException.conflict("NOT_SUBMITTABLE", "An invoice in status " + inv.getStatus() + " cannot be submitted");
         // Serialize with other invoices (and receipts) of the same order so two invoices cannot both claim the same goods.
-        InvoiceableOrder po = orders.lockForInvoicing(inv.getPurchaseOrderId());
+        InvoiceableOrder po = inv.hasPurchaseOrder() ? orders.lockForInvoicing(inv.getPurchaseOrderId()) : null;
         Evaluation ev = evaluate(tid, inv, po);
         reconcile(tid, inv, ev.findings());
         InvoiceStatus from = inv.getStatus();
@@ -136,9 +168,13 @@ public class InvoiceService {
                     "Invoice " + inv.getNumber() + " (" + inv.getSupplierInvoiceNumber() + ") has " + open + " open three-way match exception(s).", "INVOICE", inv.getId());
             audit.record(tid, TenantContext.currentUserId(), "INVOICE_MATCH_EXCEPTIONS", "Invoice", inv.getId(), null, Map.of("number", inv.getNumber(), "open", open));
         } else {
+            // an invoice against an order was already budgeted with the order; one without is checked now
+            var budget = inv.hasPurchaseOrder() ? null
+                    : budgets.checkSubmission(inv.getDepartment(), inv.getInvoiceDate(), inv.getGrandTotal(), inv.getCurrency(), "INVOICE", inv.getId(), inv.getNumber());
+            if (budget != null && budget.overBudget()) log(inv, from, from, "Over the " + budget.department() + " budget: " + budget.remaining().max(BigDecimal.ZERO).toPlainString() + " left");
             inv.transitionTo(InvoiceStatus.PENDING_APPROVAL);
             workflow.start(WorkflowEntity.INVOICE, inv.getId(), inv.getNumber(), inv.getGrandTotal(), inv.getCurrency());
-            log(inv, from, InvoiceStatus.PENDING_APPROVAL, "Matched and submitted for approval");
+            log(inv, from, InvoiceStatus.PENDING_APPROVAL, inv.hasPurchaseOrder() ? "Matched and submitted for approval" : "Submitted for approval (no purchase order)");
             audit.record(tid, TenantContext.currentUserId(), "INVOICE_SUBMITTED", "Invoice", inv.getId(), null, Map.of("number", inv.getNumber(), "total", inv.getGrandTotal()));
         }
         return view(inv);
@@ -213,8 +249,8 @@ public class InvoiceService {
         Page<Invoice> page = invoices.search(tid, status == null ? "" : status.name(), supplierId == null ? "" : supplierId.toString(),
                 purchaseOrderId == null ? "" : purchaseOrderId.toString(), q == null || q.isBlank() ? "" : com.orbis.common.PageRequests.like(q), pageable);
         Map<UUID, String> sup = suppliers.names(page.getContent().stream().map(Invoice::getSupplierId).collect(Collectors.toSet()));
-        Map<UUID, String> po = orders.numbers(page.getContent().stream().map(Invoice::getPurchaseOrderId).collect(Collectors.toSet()));
-        return page.map(i -> new InvoiceSummary(i.getId(), i.getNumber(), i.getSupplierId(), sup.get(i.getSupplierId()), po.get(i.getPurchaseOrderId()),
+        Map<UUID, String> po = orders.numbers(page.getContent().stream().map(Invoice::getPurchaseOrderId).filter(Objects::nonNull).collect(Collectors.toSet()));
+        return page.map(i -> new InvoiceSummary(i.getId(), i.getNumber(), i.getSupplierId(), sup.get(i.getSupplierId()), i.hasPurchaseOrder() ? po.get(i.getPurchaseOrderId()) : null,
                 i.getSupplierInvoiceNumber(), i.getInvoiceDate(), i.getDueDate(), i.getCurrency(), i.getGrandTotal(), i.getStatus(), i.getCreatedAt()));
     }
 
@@ -234,11 +270,51 @@ public class InvoiceService {
     public MatchView match(UUID id) {
         UUID tid = TenantContext.requireTenantId();
         Invoice inv = load(id);
-        Evaluation ev = evaluate(tid, inv, orders.invoiceable(inv.getPurchaseOrderId()));
+        Evaluation ev = evaluate(tid, inv, inv.hasPurchaseOrder() ? orders.invoiceable(inv.getPurchaseOrderId()) : null);
         List<InvoiceException> stored = exceptions.findByTenantIdAndInvoiceIdOrderByCreatedAtAsc(tid, inv.getId());
         Set<String> overridden = stored.stream().filter(e -> e.getStatus() == ExceptionStatus.OVERRIDDEN).map(InvoiceException::key).collect(Collectors.toSet());
         boolean matched = ev.findings().stream().allMatch(f -> overridden.contains(f.key()));
         return new MatchView(inv.getId(), ev.tolerance(), inv.getGrandTotal(), inv.getDeclaredTotal(), matched, ev.lines(), exceptionViews(tid, stored));
+    }
+
+    // ---------- payment runs support (callers authorize their own use case) ----------
+
+    /** An invoice as a payment sees it: what is still owed after approved credit notes. */
+    public record Payable(UUID id, String number, UUID supplierId, String supplierInvoiceNumber, LocalDate dueDate, String currency,
+                          BigDecimal grandTotal, BigDecimal credited, BigDecimal netPayable, InvoiceStatus status) {}
+
+    @Transactional(readOnly = true)
+    public List<Payable> approvedInvoices() {
+        UUID tid = TenantContext.requireTenantId();
+        return invoices.findByTenantIdAndStatusOrderByDueDateAscNumberAsc(tid, InvoiceStatus.APPROVED).stream().map(i -> payable(tid, i)).toList();
+    }
+
+    /** Locks the invoices (in id order, so two runs cannot deadlock) and returns their current state. */
+    @Transactional
+    public List<Payable> lockForPayment(Collection<UUID> ids) {
+        UUID tid = TenantContext.requireTenantId();
+        List<Payable> out = new ArrayList<>();
+        for (UUID id : new TreeSet<>(ids)) {
+            out.add(payable(tid, invoices.lockByIdAndTenantId(id, tid).orElseThrow(() -> BusinessException.notFound("Invoice " + id))));
+        }
+        return out;
+    }
+
+    /** Marks an approved invoice paid by a confirmed payment run. */
+    @Transactional
+    public void markPaidByRun(UUID id, String runNumber, LocalDate paidAt) {
+        Invoice inv = load(id);
+        if (inv.getStatus() != InvoiceStatus.APPROVED) throw BusinessException.conflict("NOT_PAYABLE", "Invoice " + inv.getNumber() + " is " + inv.getStatus());
+        inv.markPaid(runNumber, paidAt);
+        log(inv, InvoiceStatus.APPROVED, InvoiceStatus.PAID, "Paid in payment run " + runNumber);
+        audit.record(inv.getTenantId(), TenantContext.currentUserId(), "INVOICE_PAID", "Invoice", inv.getId(), Map.of("status", "APPROVED"),
+                Map.of("status", "PAID", "reference", runNumber, "total", inv.getGrandTotal()));
+    }
+
+    private Payable payable(UUID tid, Invoice i) {
+        BigDecimal credited = creditNotes.approvedTotal(tid, i.getId());
+        return new Payable(i.getId(), i.getNumber(), i.getSupplierId(), i.getSupplierInvoiceNumber(), i.getDueDate(), i.getCurrency(), i.getGrandTotal(),
+                credited, i.getGrandTotal().subtract(credited), i.getStatus());
     }
 
     // ---------- attachments support ----------
@@ -274,7 +350,13 @@ public class InvoiceService {
 
     private record Evaluation(BigDecimal tolerance, List<MatchLine> lines, List<Finding> findings) {}
 
+    /** Three-way match for an invoice against an order; for an invoice without one ({@code po == null}) only the declared total is checked. */
     private Evaluation evaluate(UUID tid, Invoice inv, InvoiceableOrder po) {
+        if (po == null) {
+            List<Finding> findings = new ArrayList<>();
+            totalCheck(inv, findings);
+            return new Evaluation(org.priceTolerancePercent(tid), List.of(), findings);
+        }
         Map<UUID, InvoiceableLine> poLines = po.lines().stream().collect(Collectors.toMap(InvoiceableLine::id, l -> l));
         List<UUID> ids = inv.getLines().stream().map(InvoiceLine::getPoLineId).toList();
         Map<UUID, BigDecimal> received = receipts.acceptedQuantities(ids);
@@ -309,11 +391,15 @@ public class InvoiceService {
                         + plain(p.taxRate()) + "%"));
             }
         }
+        totalCheck(inv, findings);
+        return new Evaluation(tolerance, lines, findings);
+    }
+
+    private static void totalCheck(Invoice inv, List<Finding> findings) {
         if (inv.getDeclaredTotal() != null && inv.getDeclaredTotal().compareTo(inv.getGrandTotal()) != 0) {
             findings.add(new Finding("TOTAL_MISMATCH", null, "The invoice states a total of " + inv.getDeclaredTotal().toPlainString() + " but its lines add up to "
                     + inv.getGrandTotal().toPlainString()));
         }
-        return new Evaluation(tolerance, lines, findings);
     }
 
     /** Persists findings idempotently: overrides survive re-matching, exceptions that no longer apply are closed. */
@@ -342,19 +428,38 @@ public class InvoiceService {
     // ---------- helpers ----------
 
     private List<Invoice.LineInput> validate(InvoiceRequest r, InvoiceableOrder po) {
-        if (r.dueDate().isBefore(r.invoiceDate())) throw BusinessException.rule("DUE_DATE_BEFORE_INVOICE_DATE", "The due date cannot be before the invoice date");
-        if (r.invoiceDate().isAfter(LocalDate.now(ZoneOffset.UTC).plusDays(1))) throw BusinessException.rule("INVOICE_DATE_IN_FUTURE", "The invoice date cannot be in the future");
+        validateDates(r);
         Map<UUID, InvoiceableLine> poLines = po.lines().stream().collect(Collectors.toMap(InvoiceableLine::id, l -> l));
         Set<UUID> seen = new HashSet<>();
         List<Invoice.LineInput> out = new ArrayList<>();
         for (LineRequest l : r.lines()) {
+            if (l.poLineId() == null) throw BusinessException.rule("ORDER_LINE_REQUIRED", "Every line of an invoice against an order must name the order line");
             InvoiceableLine p = poLines.get(l.poLineId());
             if (p == null) throw BusinessException.rule("LINE_NOT_ON_ORDER", "Line " + l.poLineId() + " does not belong to order " + po.number());
             if (!seen.add(l.poLineId())) throw BusinessException.rule("DUPLICATE_LINE", "Order line " + p.lineNo() + " appears twice on the invoice");
             String description = l.description() == null || l.description().isBlank() ? p.description() : l.description().trim();
-            out.add(new Invoice.LineInput(l.poLineId(), description, l.quantity(), l.unitPrice(), l.taxRate()));
+            out.add(new Invoice.LineInput(l.poLineId(), blankToNull(l.category()), description, l.quantity(), l.unitPrice(), l.taxRate()));
         }
         return out;
+    }
+
+    private List<Invoice.LineInput> validateNonPo(InvoiceRequest r) {
+        validateDates(r);
+        List<Invoice.LineInput> out = new ArrayList<>();
+        int n = 1;
+        for (LineRequest l : r.lines()) {
+            if (l.poLineId() != null) throw BusinessException.rule("LINE_NOT_ON_ORDER", "Line " + n + " names an order line, but this invoice has no purchase order");
+            if (l.description() == null || l.description().isBlank()) throw BusinessException.rule("DESCRIPTION_REQUIRED", "Line " + n + " needs a description");
+            if (l.category() == null || l.category().isBlank()) throw BusinessException.rule("CATEGORY_REQUIRED", "Line " + n + " needs a spend category");
+            out.add(new Invoice.LineInput(null, l.category().trim(), l.description().trim(), l.quantity(), l.unitPrice(), l.taxRate()));
+            n++;
+        }
+        return out;
+    }
+
+    private static void validateDates(InvoiceRequest r) {
+        if (r.dueDate().isBefore(r.invoiceDate())) throw BusinessException.rule("DUE_DATE_BEFORE_INVOICE_DATE", "The due date cannot be before the invoice date");
+        if (r.invoiceDate().isAfter(LocalDate.now(ZoneOffset.UTC).plusDays(1))) throw BusinessException.rule("INVOICE_DATE_IN_FUTURE", "The invoice date cannot be in the future");
     }
 
     private void requireNumberFree(UUID tid, UUID supplierId, String supplierInvoiceNumber, UUID selfId) {
@@ -382,21 +487,21 @@ public class InvoiceService {
 
     private InvoiceView view(Invoice inv) {
         UUID tid = inv.getTenantId();
-        InvoiceableOrder po = orders.invoiceable(inv.getPurchaseOrderId());
-        Map<UUID, InvoiceableLine> poLines = po.lines().stream().collect(Collectors.toMap(InvoiceableLine::id, l -> l));
+        InvoiceableOrder po = inv.hasPurchaseOrder() ? orders.invoiceable(inv.getPurchaseOrderId()) : null;
+        Map<UUID, InvoiceableLine> poLines = po == null ? Map.of() : po.lines().stream().collect(Collectors.toMap(InvoiceableLine::id, l -> l));
         List<InvoiceException> stored = exceptions.findByTenantIdAndInvoiceIdOrderByCreatedAtAsc(tid, inv.getId());
         long open = stored.stream().filter(e -> e.getStatus() == ExceptionStatus.OPEN).count();
         String createdBy = users.names(tid, List.of(inv.getCreatedBy())).get(inv.getCreatedBy());
         BigDecimal credited = creditNotes.approvedTotal(tid, inv.getId());
         List<LineView> lines = inv.getLines().stream().map(l -> {
-            InvoiceableLine p = poLines.get(l.getPoLineId());
-            return new LineView(l.getId(), l.getLineNo(), l.getPoLineId(), p.lineNo(), p.sku(), l.getDescription(), l.getQuantity(), l.getUnitPrice(), l.getTaxRate(),
+            InvoiceableLine p = l.getPoLineId() == null ? null : poLines.get(l.getPoLineId());
+            return new LineView(l.getId(), l.getLineNo(), l.getPoLineId(), p == null ? null : p.lineNo(), p == null ? null : p.sku(), l.getCategory(), l.getDescription(), l.getQuantity(), l.getUnitPrice(), l.getTaxRate(),
                     l.getLineSubtotal(), l.getLineTax(), l.getLineTotal());
         }).toList();
-        return new InvoiceView(inv.getId(), inv.getNumber(), inv.getSupplierId(), suppliers.names(List.of(inv.getSupplierId())).get(inv.getSupplierId()), po.id(), po.number(),
+        return new InvoiceView(inv.getId(), inv.getNumber(), inv.getSupplierId(), suppliers.names(List.of(inv.getSupplierId())).get(inv.getSupplierId()), po == null ? null : po.id(), po == null ? null : po.number(),
                 inv.getSupplierInvoiceNumber(), inv.getInvoiceDate(), inv.getDueDate(), inv.getCurrency(), inv.getSubtotal(), inv.getTaxTotal(), inv.getGrandTotal(),
                 inv.getDeclaredTotal(), inv.getStatus(), inv.getNotes(), inv.getCreatedBy(), createdBy, inv.getPaymentReference(), inv.getPaidAt(), credited,
                 inv.getGrandTotal().subtract(credited), open, lines,
-                exceptionViews(tid, stored), inv.getCreatedAt());
+                exceptionViews(tid, stored), inv.getCreatedAt(), inv.getDepartment());
     }
 }

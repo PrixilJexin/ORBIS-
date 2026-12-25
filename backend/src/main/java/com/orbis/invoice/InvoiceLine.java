@@ -12,7 +12,8 @@ public class InvoiceLine {
     @Column(name = "tenant_id", nullable = false, updatable = false) private UUID tenantId;
     @ManyToOne(fetch = FetchType.LAZY, optional = false) @JoinColumn(name = "invoice_id", nullable = false) private Invoice invoice;
     @Column(name = "line_no", nullable = false) private int lineNo;
-    @Column(name = "po_line_id", nullable = false) private UUID poLineId;
+    @Column(name = "po_line_id") private UUID poLineId;
+    private String category;
     @Column(nullable = false) private String description;
     @Column(nullable = false) private BigDecimal quantity;
     @Column(name = "unit_price", nullable = false) private BigDecimal unitPrice;
@@ -23,12 +24,13 @@ public class InvoiceLine {
 
     protected InvoiceLine() {}
 
-    InvoiceLine(Invoice invoice, int lineNo, UUID poLineId, String description, BigDecimal quantity, BigDecimal unitPrice, BigDecimal taxRate) {
+    InvoiceLine(Invoice invoice, int lineNo, UUID poLineId, String category, String description, BigDecimal quantity, BigDecimal unitPrice, BigDecimal taxRate) {
         this.id = UUID.randomUUID();
         this.tenantId = invoice.getTenantId();
         this.invoice = invoice;
         this.lineNo = lineNo;
         this.poLineId = poLineId;
+        this.category = category;
         this.description = description;
         this.quantity = quantity;
         this.unitPrice = unitPrice;
@@ -41,6 +43,7 @@ public class InvoiceLine {
     public UUID getId() { return id; }
     public int getLineNo() { return lineNo; }
     public UUID getPoLineId() { return poLineId; }
+    public String getCategory() { return category; }
     public String getDescription() { return description; }
     public BigDecimal getQuantity() { return quantity; }
     public BigDecimal getUnitPrice() { return unitPrice; }

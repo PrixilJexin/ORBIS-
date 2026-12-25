@@ -65,11 +65,16 @@ public class AnalyticsService {
         m.put("openRequisitions", count("SELECT count(*) FROM purchase_requisition WHERE tenant_id=? AND status IN ('SUBMITTED','UNDER_REVIEW')", t));
         m.put("pendingApprovals", count("SELECT count(*) FROM workflow_instance WHERE tenant_id=? AND status='PENDING'", t));
         m.put("openPurchaseOrders", count("SELECT count(*) FROM purchase_order WHERE tenant_id=? AND status IN ('APPROVED','SENT','PARTIALLY_RECEIVED')", t));
-        m.put("spendInPeriod", sum("SELECT coalesce(sum(grand_total),0) FROM purchase_order WHERE tenant_id=? AND status IN " + COMMITTED + " AND order_date BETWEEN ? AND ?", t, r.from(), r.to()));
+        m.put("spendInPeriod", sum("SELECT coalesce(sum(orbis_to_base(tenant_id, currency, order_date, grand_total)),0) FROM purchase_order WHERE tenant_id=? AND status IN " + COMMITTED + " AND order_date BETWEEN ? AND ?", t, r.from(), r.to()));
         m.put("invoicesAwaitingApproval", count("SELECT count(*) FROM invoice WHERE tenant_id=? AND status='PENDING_APPROVAL'", t));
         m.put("invoicesWithMatchExceptions", count("SELECT count(*) FROM invoice WHERE tenant_id=? AND status='MATCH_EXCEPTION'", t));
-        m.put("payablesOutstanding", sum("SELECT coalesce(sum(" + NET_PAYABLE + "),0) FROM invoice i WHERE i.tenant_id=? AND i.status='APPROVED'", t));
-        m.put("payablesOverdue", sum("SELECT coalesce(sum(" + NET_PAYABLE + "),0) FROM invoice i WHERE i.tenant_id=? AND i.status='APPROVED' AND i.due_date < ?", t, today));
+        m.put("payablesOutstanding", sum("SELECT coalesce(sum(orbis_to_base(i.tenant_id, i.currency, i.invoice_date, " + NET_PAYABLE + ")),0) FROM invoice i WHERE i.tenant_id=? AND i.status='APPROVED'", t));
+        m.put("baseCurrency", jdbc.queryForObject("SELECT currency FROM organization WHERE id=?", String.class, t));
+        m.put("unconvertedDocuments", count("""
+            SELECT (SELECT count(*) FROM purchase_order WHERE tenant_id=? AND order_date BETWEEN ? AND ? AND orbis_to_base(tenant_id, currency, order_date, grand_total) IS NULL)
+                 + (SELECT count(*) FROM invoice WHERE tenant_id=? AND invoice_date BETWEEN ? AND ? AND orbis_to_base(tenant_id, currency, invoice_date, grand_total) IS NULL)""",
+                t, r.from(), r.to(), t, r.from(), r.to()));
+        m.put("payablesOverdue", sum("SELECT coalesce(sum(orbis_to_base(i.tenant_id, i.currency, i.invoice_date, " + NET_PAYABLE + ")),0) FROM invoice i WHERE i.tenant_id=? AND i.status='APPROVED' AND i.due_date < ?", t, today));
         m.put("creditNotesAwaitingApproval", count("SELECT count(*) FROM credit_note WHERE tenant_id=? AND status='PENDING_APPROVAL'", t));
         m.put("inventoryValue", inventoryValue(t));
         m.put("lowStockProducts", lowStockCount(t));
@@ -87,15 +92,15 @@ public class AnalyticsService {
         m.put("from", r.from());
         m.put("to", r.to());
         m.put("spendByMonth", rows("""
-            SELECT to_char(order_date,'YYYY-MM') AS month, count(*) AS orders, sum(grand_total) AS spend
+            SELECT to_char(order_date,'YYYY-MM') AS month, count(*) AS orders, sum(orbis_to_base(tenant_id, currency, order_date, grand_total)) AS spend
             FROM purchase_order WHERE tenant_id=? AND status IN %s AND order_date BETWEEN ? AND ?
             GROUP BY 1 ORDER BY 1""".formatted(COMMITTED), t, r.from(), r.to()));
         m.put("spendBySupplier", rows("""
-            SELECT s.id AS "supplierId", s.legal_name AS supplier, count(*) AS orders, sum(p.grand_total) AS spend
+            SELECT s.id AS "supplierId", s.legal_name AS supplier, count(*) AS orders, sum(orbis_to_base(p.tenant_id, p.currency, p.order_date, p.grand_total)) AS spend
             FROM purchase_order p JOIN supplier s ON s.tenant_id=p.tenant_id AND s.id=p.supplier_id
             WHERE p.tenant_id=? AND p.status IN %s AND p.order_date BETWEEN ? AND ?
             GROUP BY s.id, s.legal_name ORDER BY spend DESC, s.legal_name LIMIT 10""".formatted(COMMITTED), t, r.from(), r.to()));
-        m.put("ordersByStatus", rows("SELECT status, count(*) AS count, sum(grand_total) AS total FROM purchase_order WHERE tenant_id=? AND order_date BETWEEN ? AND ? GROUP BY status ORDER BY status", t, r.from(), r.to()));
+        m.put("ordersByStatus", rows("SELECT status, count(*) AS count, sum(orbis_to_base(tenant_id, currency, order_date, grand_total)) AS total FROM purchase_order WHERE tenant_id=? AND order_date BETWEEN ? AND ? GROUP BY status ORDER BY status", t, r.from(), r.to()));
         m.put("requisitionsByStatus", rows("SELECT status, count(*) AS count FROM purchase_requisition WHERE tenant_id=? AND created_at >= ? AND created_at < ? GROUP BY status ORDER BY status",
                 t, r.from().atStartOfDay().toInstant(ZoneOffset.UTC).atOffset(ZoneOffset.UTC), r.to().plusDays(1).atStartOfDay().toInstant(ZoneOffset.UTC).atOffset(ZoneOffset.UTC)));
         m.put("approvalTurnaroundHours", rows("""
@@ -160,12 +165,12 @@ public class AnalyticsService {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("from", r.from());
         m.put("to", r.to());
-        m.put("invoicesByStatus", rows("SELECT status, count(*) AS count, sum(grand_total) AS total FROM invoice WHERE tenant_id=? AND invoice_date BETWEEN ? AND ? GROUP BY status ORDER BY status", t, r.from(), r.to()));
-        m.put("paidInPeriod", sum("SELECT coalesce(sum(grand_total),0) FROM invoice WHERE tenant_id=? AND status='PAID' AND paid_at BETWEEN ? AND ?", t, r.from(), r.to()));
+        m.put("invoicesByStatus", rows("SELECT status, count(*) AS count, sum(orbis_to_base(tenant_id, currency, invoice_date, grand_total)) AS total FROM invoice WHERE tenant_id=? AND invoice_date BETWEEN ? AND ? GROUP BY status ORDER BY status", t, r.from(), r.to()));
+        m.put("paidInPeriod", sum("SELECT coalesce(sum(orbis_to_base(tenant_id, currency, paid_at, grand_total)),0) FROM invoice WHERE tenant_id=? AND status='PAID' AND paid_at BETWEEN ? AND ?", t, r.from(), r.to()));
         m.put("payablesAging", rows("""
             SELECT bucket, count(*) AS invoices, sum(grand_total) AS total FROM (
-              SELECT """ + NET_PAYABLE + """
-                      AS grand_total, CASE WHEN i.due_date >= ? THEN '1_NOT_DUE' WHEN ? - i.due_date <= 30 THEN '2_OVERDUE_1_30'
+              SELECT orbis_to_base(i.tenant_id, i.currency, i.invoice_date, """ + NET_PAYABLE + """
+                      ) AS grand_total, CASE WHEN i.due_date >= ? THEN '1_NOT_DUE' WHEN ? - i.due_date <= 30 THEN '2_OVERDUE_1_30'
                                        WHEN ? - i.due_date <= 60 THEN '3_OVERDUE_31_60' ELSE '4_OVERDUE_60_PLUS' END AS bucket
               FROM invoice i WHERE i.tenant_id=? AND i.status='APPROVED') x GROUP BY bucket ORDER BY bucket""", today, today, today, t));
         long total = count("SELECT count(*) FROM invoice WHERE tenant_id=? AND status <> 'CANCELLED' AND invoice_date BETWEEN ? AND ?", t, r.from(), r.to());
@@ -176,6 +181,11 @@ public class AnalyticsService {
         m.put("invoicesWithExceptions", withExceptions);
         m.put("exceptionRatePercent", total == 0 ? BigDecimal.ZERO : BigDecimal.valueOf(withExceptions * 1000 / total, 1));
         m.put("exceptionsByCode", rows("SELECT e.code, count(*) AS count FROM invoice_exception e JOIN invoice i ON i.id=e.invoice_id WHERE e.tenant_id=? AND i.invoice_date BETWEEN ? AND ? GROUP BY e.code ORDER BY count DESC, e.code", t, r.from(), r.to()));
+        // approved or paid spend without a purchase order, by the category on each line (net of tax)
+        m.put("nonPoSpendByCategory", rows("""
+            SELECT l.category, count(DISTINCT i.id) AS invoices, sum(orbis_to_base(i.tenant_id, i.currency, i.invoice_date, l.line_subtotal)) AS net FROM invoice i JOIN invoice_line l ON l.invoice_id = i.id
+            WHERE i.tenant_id=? AND i.purchase_order_id IS NULL AND i.status IN ('APPROVED','PAID') AND i.invoice_date BETWEEN ? AND ?
+            GROUP BY l.category ORDER BY net DESC, l.category""", t, r.from(), r.to()));
         return m;
     }
 
@@ -207,10 +217,10 @@ public class AnalyticsService {
             case "invoices" -> table("invoices", """
                 SELECT i.number, i.supplier_invoice_number, s.legal_name AS supplier, po.number AS purchase_order, i.status, i.invoice_date, i.due_date, i.currency,
                        i.subtotal, i.tax_total, i.grand_total, i.paid_at, i.payment_reference
-                FROM invoice i JOIN supplier s ON s.tenant_id=i.tenant_id AND s.id=i.supplier_id JOIN purchase_order po ON po.tenant_id=i.tenant_id AND po.id=i.purchase_order_id
+                FROM invoice i JOIN supplier s ON s.tenant_id=i.tenant_id AND s.id=i.supplier_id LEFT JOIN purchase_order po ON po.tenant_id=i.tenant_id AND po.id=i.purchase_order_id
                 WHERE i.tenant_id=? AND i.invoice_date BETWEEN ? AND ? ORDER BY i.invoice_date, i.number LIMIT 50000""", t, r.from(), r.to());
             case "supplier-spend" -> table("supplier-spend", """
-                SELECT s.code, s.legal_name AS supplier, count(*) AS orders, sum(p.grand_total) AS spend
+                SELECT s.code, s.legal_name AS supplier, count(*) AS orders, sum(orbis_to_base(p.tenant_id, p.currency, p.order_date, p.grand_total)) AS spend
                 FROM purchase_order p JOIN supplier s ON s.tenant_id=p.tenant_id AND s.id=p.supplier_id
                 WHERE p.tenant_id=? AND p.status IN %s AND p.order_date BETWEEN ? AND ? GROUP BY s.code, s.legal_name ORDER BY spend DESC, s.code""".formatted(COMMITTED), t, r.from(), r.to());
             case "inventory-valuation" -> table("inventory-valuation", """

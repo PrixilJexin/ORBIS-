@@ -80,7 +80,7 @@ class ImportTest extends ProcurementTestBase {
     @Test
     void unknownColumnsAndBrokenFilesAreRejectedClearly() {
         Team t = team();
-        var unknown = upload(t.pm(), "/api/v1/suppliers/import", "code,legalName,iban\nX-1,X,DE00\n", true);
+        var unknown = upload(t.pm(), "/api/v1/suppliers/import", "code,legalName,favouriteColour\nX-1,X,blue\n", true);
         assertThat(unknown.getBody().get("errors").get(0).get("message").asText()).startsWith("Unknown column");
 
         var latin1 = upload(t.pm(), "/api/v1/suppliers/import", "code,legalName\nX-1,M\u00fcller\n".getBytes(StandardCharsets.ISO_8859_1), true);

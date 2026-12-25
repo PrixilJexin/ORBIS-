@@ -22,5 +22,17 @@ public class OrganizationSettings {
 
     public java.math.BigDecimal priceTolerancePercent(UUID tenantId) { return profile(tenantId).priceTolerancePercent(); }
 
+    /** Name and account payments are made from. */
+    public record Debtor(String name, String iban, String bic) {}
+
+    public Debtor debtor(UUID tenantId) {
+        var p = profile(tenantId);
+        return new Debtor(p.legalName(), p.iban(), p.bic());
+    }
+
+    public boolean budgetBlocking(UUID tenantId) { return profile(tenantId).budgetBlocking(); }
+
+    public String currency(UUID tenantId) { return profile(tenantId).currency(); }
+
     public boolean allowNegativeStock(UUID tenantId) { return profile(tenantId).allowNegativeStock(); }
 }

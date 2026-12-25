@@ -43,7 +43,7 @@ class ArchitectureTest {
             .should(ALL_QUERIES_TENANT_SCOPED);
 
     private static final ArchRule businessRepositoriesUseTenantRepository = classes()
-            .that().resideInAnyPackage("com.orbis.supplier..", "com.orbis.procurement..", "com.orbis.workflow..", "com.orbis.inventory..", "com.orbis.receiving..", "com.orbis.invoice..", "com.orbis.storage..")
+            .that().resideInAnyPackage("com.orbis.supplier..", "com.orbis.procurement..", "com.orbis.workflow..", "com.orbis.inventory..", "com.orbis.receiving..", "com.orbis.invoice..", "com.orbis.storage..", "com.orbis.payment..", "com.orbis.budget..", "com.orbis.fx..")
             .and().haveSimpleNameEndingWith("Repository")
             .should().beAssignableTo(TenantRepository.class);
 
@@ -74,6 +74,23 @@ class ArchitectureTest {
     private static final ArchRule invoiceRepositoriesArePrivate = noClasses()
             .that().resideOutsideOfPackage("com.orbis.invoice..")
             .should().dependOnClassesThat(resideInAPackage("com.orbis.invoice..").and(simpleNameEndingWith("Repository")));
+
+    private static final ArchRule paymentRepositoriesArePrivate = noClasses()
+            .that().resideOutsideOfPackage("com.orbis.payment..")
+            .should().dependOnClassesThat(resideInAPackage("com.orbis.payment..").and(simpleNameEndingWith("Repository")));
+
+    private static final ArchRule budgetRepositoriesArePrivate = noClasses()
+            .that().resideOutsideOfPackage("com.orbis.budget..")
+            .should().dependOnClassesThat(resideInAPackage("com.orbis.budget..").and(simpleNameEndingWith("Repository")));
+
+    private static final ArchRule fxRepositoriesArePrivate = noClasses()
+            .that().resideOutsideOfPackage("com.orbis.fx..")
+            .should().dependOnClassesThat(resideInAPackage("com.orbis.fx..").and(simpleNameEndingWith("Repository")));
+
+    /** Invoices know nothing about payment runs; payment runs use the invoice module's service API. */
+    private static final ArchRule invoicesDoNotDependOnPayments = noClasses()
+            .that().resideInAPackage("com.orbis.invoice..")
+            .should().dependOnClassesThat(resideInAPackage("com.orbis.payment.."));
 
     private static final ArchRule storageRepositoriesArePrivate = noClasses()
             .that().resideOutsideOfPackage("com.orbis.storage..")
@@ -106,6 +123,10 @@ class ArchitectureTest {
     @Test void inventoryRepositoriesArePrivateHolds() { inventoryRepositoriesArePrivate.check(CLASSES); }
     @Test void receivingRepositoriesArePrivateHolds() { receivingRepositoriesArePrivate.check(CLASSES); }
     @Test void invoiceRepositoriesArePrivateHolds() { invoiceRepositoriesArePrivate.check(CLASSES); }
+    @Test void paymentRepositoriesArePrivateHolds() { paymentRepositoriesArePrivate.check(CLASSES); }
+    @Test void fxRepositoriesArePrivateHolds() { fxRepositoriesArePrivate.check(CLASSES); }
+    @Test void budgetRepositoriesArePrivateHolds() { budgetRepositoriesArePrivate.check(CLASSES); }
+    @Test void invoicesDoNotDependOnPaymentsHolds() { invoicesDoNotDependOnPayments.check(CLASSES); }
     @Test void storageRepositoriesArePrivateHolds() { storageRepositoriesArePrivate.check(CLASSES); }
     @Test void storageIsIndependentHolds() { storageIsIndependentOfBusinessModules.check(CLASSES); }
     @Test void inventoryIsIndependentHolds() { inventoryIsIndependentOfProcurementAndReceiving.check(CLASSES); }

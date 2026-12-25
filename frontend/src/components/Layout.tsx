@@ -24,7 +24,7 @@ const SECTIONS: { title: string; items: NavItem[] }[] = [
     { to: '/warehouses', text: 'Warehouses', any: ['WAREHOUSE_READ'] },
     { to: '/receipts', text: 'Goods receipts', any: ['GOODS_READ'] },
   ] },
-  { title: 'Finance', items: [{ to: '/invoices', text: 'Invoices', any: ['INVOICE_READ'] }] },
+  { title: 'Finance', items: [{ to: '/invoices', text: 'Invoices', any: ['INVOICE_READ'] }, { to: '/payments', text: 'Payments', any: ['INVOICE_PAY'] }, { to: '/budgets', text: 'Budgets', any: ['BUDGET_MANAGE', 'ANALYTICS_READ'] }] },
   { title: 'Administration', items: [
     { to: '/platform', text: 'Organizations', any: ['PLATFORM_MANAGE'] },
     { to: '/audit', text: 'Audit log', any: ['AUDIT_READ'] },

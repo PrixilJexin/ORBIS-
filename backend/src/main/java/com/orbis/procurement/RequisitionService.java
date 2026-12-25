@@ -37,9 +37,11 @@ public class RequisitionService {
     private final UserDirectory users;
     private final WorkflowService workflow;
     private final AuditService audit;
+    private final com.orbis.budget.BudgetService budgets;
 
     public RequisitionService(RequisitionRepository requisitions, CommentRepository comments, HistoryRepository history, DocumentNumbers numbers,
-                              OrganizationSettings org, UserDirectory users, WorkflowService workflow, AuditService audit) {
+                              OrganizationSettings org, UserDirectory users, WorkflowService workflow, AuditService audit, com.orbis.budget.BudgetService budgets) {
+        this.budgets = budgets;
         this.requisitions = requisitions;
         this.comments = comments;
         this.history = history;
@@ -79,10 +81,14 @@ public class RequisitionService {
     public RequisitionView submit(UUID id) {
         PurchaseRequisition pr = loadOwn(id);
         RequisitionStatus from = pr.getStatus();
+        var budget = budgets.checkSubmission(pr.getDepartment(), java.time.LocalDate.now(java.time.ZoneOffset.UTC), pr.getTotalEstimate(), pr.getCurrency(),
+                "REQUISITION", pr.getId(), pr.getNumber());
         pr.transitionTo(RequisitionStatus.SUBMITTED);
         pr.setRejectionReason(null);
         workflow.start(WorkflowEntity.REQUISITION, pr.getId(), pr.getNumber(), pr.getTotalEstimate(), pr.getCurrency());
-        log(pr, from, RequisitionStatus.SUBMITTED, "Submitted for approval");
+        log(pr, from, RequisitionStatus.SUBMITTED, budget != null && budget.overBudget()
+                ? "Submitted for approval (over the " + budget.department() + " budget: " + budget.remaining().max(java.math.BigDecimal.ZERO).toPlainString() + " left)"
+                : "Submitted for approval");
         audit.record(pr.getTenantId(), TenantContext.currentUserId(), "REQUISITION_SUBMITTED", "PurchaseRequisition", id, null,
                 Map.of("number", pr.getNumber(), "total", pr.getTotalEstimate()));
         return view(pr);

@@ -12,14 +12,23 @@ public final class InvoiceDtos {
     private InvoiceDtos() {}
 
     public record LineRequest(
-        @NotNull UUID poLineId,
+        /** The order line invoiced; leave out on an invoice without a purchase order. */
+        UUID poLineId,
+        /** Spend category, required on an invoice without a purchase order (e.g. "Utilities", "Software subscriptions"). */
+        @Size(max = 100) String category,
         @Size(max = 500) String description,
         @NotNull @DecimalMin(value = "0", inclusive = false) @Digits(integer = 15, fraction = 4) BigDecimal quantity,
         @NotNull @DecimalMin("0") @Digits(integer = 15, fraction = 4) BigDecimal unitPrice,
         @NotNull @DecimalMin("0") @DecimalMax("100") @Digits(integer = 3, fraction = 2) BigDecimal taxRate) {}
 
     public record InvoiceRequest(
-        @NotNull UUID purchaseOrderId,
+        /** Leave out for an invoice without a purchase order; then supplierId is required. */
+        UUID purchaseOrderId,
+        UUID supplierId,
+        /** Only for an invoice without a purchase order; defaults to the organization's currency. */
+        @Pattern(regexp = "[A-Z]{3}") String currency,
+        /** Only for an invoice without a purchase order: the budget it is charged to. */
+        @Size(max = 100) String department,
         @NotBlank @Size(max = 100) String supplierInvoiceNumber,
         @NotNull LocalDate invoiceDate,
         @NotNull LocalDate dueDate,
@@ -31,7 +40,7 @@ public final class InvoiceDtos {
 
     public record PaymentRequest(@NotBlank @Size(max = 100) String paymentReference, LocalDate paidAt) {}
 
-    public record LineView(UUID id, int lineNo, UUID poLineId, int poLineNo, String sku, String description, BigDecimal quantity, BigDecimal unitPrice,
+    public record LineView(UUID id, int lineNo, UUID poLineId, Integer poLineNo, String sku, String category, String description, BigDecimal quantity, BigDecimal unitPrice,
                            BigDecimal taxRate, BigDecimal lineSubtotal, BigDecimal lineTax, BigDecimal lineTotal) {}
 
     public record ExceptionView(UUID id, String code, UUID poLineId, String message, ExceptionStatus status, UUID resolvedBy, String resolvedByName,
@@ -41,7 +50,7 @@ public final class InvoiceDtos {
                               String supplierInvoiceNumber, LocalDate invoiceDate, LocalDate dueDate, String currency, BigDecimal subtotal, BigDecimal taxTotal,
                               BigDecimal grandTotal, BigDecimal declaredTotal, InvoiceStatus status, String notes, UUID createdBy, String createdByName,
                               String paymentReference, LocalDate paidAt, BigDecimal creditedTotal, BigDecimal netPayable, long openExceptions, List<LineView> lines, List<ExceptionView> exceptions,
-                              Instant createdAt) {}
+                              Instant createdAt, String department) {}
 
     public record InvoiceSummary(UUID id, String number, UUID supplierId, String supplierName, String purchaseOrderNumber, String supplierInvoiceNumber,
                                  LocalDate invoiceDate, LocalDate dueDate, String currency, BigDecimal grandTotal, InvoiceStatus status, Instant createdAt) {}
