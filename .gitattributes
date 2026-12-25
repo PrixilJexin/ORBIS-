@@ -1,0 +1,8 @@
+# Keep LF everywhere: scripts, nginx config and Dockerfiles run inside Linux containers and CI.
+* text=auto eol=lf
+*.cmd text eol=crlf
+*.bat text eol=crlf
+*.png binary
+*.jpg binary
+*.pdf binary
+*.jar binary
