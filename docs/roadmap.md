@@ -17,10 +17,10 @@ Registration, invitations, roles, password reset, e-mail verification, two-step 
 | 3.4 | **Budgets** per department and year (built) | Requisitions and orders show remaining budget; committed = approved orders not yet invoiced, spent = approved invoices. Over budget warns by default; the organization can switch to blocking. |
 | 3.5 | **Multiple currencies** (built) | Each order and invoice keeps its own currency; the organization maintains exchange rates to its base currency; analytics and budgets convert at the rate of the document date. |
 
-## 4. Verification still to do (planned)
-- Re-run the real-data harness after each feature (UCI Online Retail II, City of Chicago vendors) and extend it to non-PO invoices, payment runs and budgets.
-- Load test against the local stack (concurrent users, p95 latency).
-- Restore test of a database backup on the local stack.
+## 4. Verification (done 2026-12-25, local Docker stack)
+- Real-data harness (UCI Online Retail II, City of Chicago vendors), extended to USD orders, invoices without an order, a payment run and budgets: 300 real invoices → 1,080 orders, 0 flow errors, every oracle matched (one harness expectation corrected: a creator confirming their own run gets 403, not 422); a 60-invoice rerun with the payment run completed: 0 mismatches.
+- Load test (`scripts/load/load.py`): 50 concurrent users, 90 s, 38,102 requests (422 req/s), 0 errors; p50 100 ms, p95 272 ms, p99 396 ms. Slowest: budgets (p95 499 ms).
+- Restore test: `pg_dump -Fc` of the live database (15 MB) restored into a new database; all 44 tables had identical row counts; a second backend on the copy started, signed in and reported the same spend, payment run and budget figures as the original.
 
 ## 5. Needs the owner
 | Item | Why |

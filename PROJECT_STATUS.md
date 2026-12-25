@@ -213,3 +213,7 @@ A real browser run found a UI/API contract mismatch (requisition form omitted re
 - V017: `exchange_rate` and the SQL function `orbis_to_base(tenant, currency, date, amount)`, used by analytics and budgets so every total is in the base currency.
 - Rates by hand or imported from the ECB daily reference rates (EUR organizations, explicit button, XML parsed with DTDs and external entities disabled). Orders can be placed in any currency. Approval bands compare the converted amount; without a rate the strictest band applies. Fixed on the way: dashboard and reports formatted every amount as EUR regardless of the organization's currency.
 - Verification: CurrencyTest 2 (rate by date, replacement, unconverted reporting, strict band without rate, normal band with rate, blocking without rate, ECB import and inversion, non-EUR refusal, tenant isolation). Vitest 2 new (62 total).
+
+## Phase 20 — End-to-end verification (2026-12-25)
+- Backend 211 tests (two failures traced to laptop standby and to a test predating multi-currency; both fixed and passing), frontend 62, Playwright 11 (new: service invoice → payment run → four-eyes confirmation → SEPA file → budget).
+- Real-data harness with all new features: 0 mismatches. Load test: 422 req/s at 50 users, 0 errors, p95 272 ms. Backup restore rehearsed: identical row counts and figures.

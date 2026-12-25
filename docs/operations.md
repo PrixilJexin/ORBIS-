@@ -48,7 +48,17 @@ terraform apply -var-file=prod.tfvars
 The service uses a rolling deployment (100 % healthy minimum) with the ECS **deployment circuit breaker**: a release whose tasks never become healthy is rolled back automatically. Database migrations are forward-only Flyway scripts; ship schema changes in an additive, backwards-compatible way (add, then migrate, then remove in a later release) so the previous version keeps working during a rollout and after a rollback.
 
 ### Backups and recovery
-RDS keeps automated backups (14 days by default) and a final snapshot on deletion; point-in-time restore creates a new instance, then point the `SPRING_DATASOURCE_URL` at it. S3 versioning keeps old versions of documents for 90 days. Restore procedures should be rehearsed before relying on them.
+RDS keeps automated backups (14 days by default) and a final snapshot on deletion; point-in-time restore creates a new instance, then point the `SPRING_DATASOURCE_URL` at it. S3 versioning keeps old versions of documents for 90 days. Rehearse the restore before relying on it, and after major releases.
+
+Rehearsal on the local stack (done 2026-12-25 with real-data volumes):
+```sh
+docker exec orbis-postgres-1 sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc -f /tmp/orbis.dump'
+docker exec orbis-postgres-1 sh -c 'createdb -U "$POSTGRES_USER" orbis_restore && pg_restore -U "$POSTGRES_USER" -d orbis_restore --no-owner /tmp/orbis.dump'
+```
+Then compare row counts per table between the two databases, start a second backend with `SPRING_DATASOURCE_URL=jdbc:postgresql://postgres:5432/orbis_restore`, sign in and compare a dashboard. Drop `orbis_restore` afterwards.
+
+### Load
+`python -I scripts/load/load.py --domain <organization domain> --users 50 --seconds 90` runs a mix of list, detail, search, dashboard, report, budget and order-creation calls and prints p50/p95/p99 per operation. Local result (laptop, Docker Desktop): 422 req/s, 0 errors, p95 272 ms.
 
 ## Monitoring
 - **Health:** `GET /actuator/health` (liveness and readiness probes under `/actuator/health/{liveness,readiness}`); the load balancer, ECS and Docker all use it.
