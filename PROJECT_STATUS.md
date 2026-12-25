@@ -158,7 +158,7 @@ A real browser run found a UI/API contract mismatch (requisition form omitted re
 
 ### Still open
 - Needs the owner: a git remote (local commits exist since 2026-12-25), running CI, an AWS account to apply Terraform and rehearse a restore, an SMTP provider with a verified sending domain.
-- Product scope not built: SSO (OIDC/SAML), non-PO invoices, multi-currency, budgets/cost centres, payment execution, `Idempotency-Key`, RFQ/contracts, supplier portal, localisation.
+- Product scope not built: SSO (OIDC/SAML), non-PO invoices, multi-currency, budgets/cost centres, payment execution, RFQ/contracts, supplier portal, localisation.
 
 ## Phase 12 — Supplier credit notes (2026-12-25)
 - Credit notes against approved or paid invoices: returns, price corrections, damage. V010 (`credit_note`, `credit_note_line`).
@@ -167,3 +167,10 @@ A real browser run found a UI/API contract mismatch (requisition form omitted re
 - Invoices show `creditedTotal` and `netPayable`; payables outstanding, overdue and aging in analytics are now net of approved credit.
 - UI: "Credit notes" panel on the invoice page (enter, submit, approve, reject, settle, cancel); notification links open the invoice. The "Cancel" button no longer appears on approved invoices, which the server always refused.
 - Verification: CreditNoteTest 5 (lifecycle and totals, cumulative caps, concurrent submissions, approval rules, tenant isolation). The concurrency test was checked to fail with the row lock removed. Backend **177 tests, 0 failures**; Vitest **43 pass** (3 new).
+
+## Phase 13 — Idempotency-Key (2026-12-25)
+- Stripe-style `Idempotency-Key` on every signed-in POST, PUT, PATCH and DELETE (V011 `idempotency_record`, 24-hour retention, hourly clean-up). A retry gets the first response replayed (`Idempotent-Replayed: true`); the same key for a different request answers 422; a retry while the original is still running answers 409; a request that died mid-way can be taken over after 5 minutes. Keys are per user; 401/403/429/5xx are not kept.
+- The reservation is committed outside the business transaction, so simultaneous retries cannot both run the action.
+- Web client: a fresh key per action, and one automatic retry with the same key when the connection drops (never on HTTP errors).
+- Verification: IdempotencyTest 7 (replay, mismatched reuse, per-user scope, which refusals are kept, 6 simultaneous retries create exactly one supplier, stale takeover and expiry, multipart CSV import); Vitest api client tests 2 new. Live through nginx: the second POST with the same key is replayed and one supplier exists.
+- After phases 12 and 13: backend **184 tests, 0 failures**; Vitest **45 pass**; Playwright **8/8** against the rebuilt Docker stack (new: credit note entered by procurement, approved by finance from the notification, settled; net payable 47.60).

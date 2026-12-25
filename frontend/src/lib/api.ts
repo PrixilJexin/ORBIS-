@@ -82,9 +82,35 @@ async function send(path: string, init: RequestInit, retry: boolean): Promise<Re
   return res
 }
 
+const MUTATING = new Set(['POST', 'PUT', 'PATCH', 'DELETE'])
+
+/** A random key; crypto.randomUUID exists only on HTTPS and localhost. */
+export function newIdempotencyKey(): string {
+  if (typeof crypto.randomUUID === 'function') return crypto.randomUUID()
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('')
+}
+
+/**
+ * Changes carry an Idempotency-Key, so if the connection drops before the answer arrives the request is sent once
+ * more with the same key: the server then returns the original result instead of acting twice.
+ */
+async function sendOnce(path: string, init: RequestInit): Promise<Response> {
+  const method = (init.method ?? 'GET').toUpperCase()
+  if (!MUTATING.has(method) || path.startsWith('/api/v1/auth/')) return send(path, init, true)
+  const headers = new Headers(init.headers)
+  if (!headers.has('Idempotency-Key')) headers.set('Idempotency-Key', newIdempotencyKey())
+  const keyed = { ...init, headers }
+  try {
+    return await send(path, keyed, true)
+  } catch (e) {
+    if (!(e instanceof TypeError)) throw e   // fetch rejects with TypeError only for network failures
+    return send(path, keyed, true)
+  }
+}
+
 /** Thin fetch wrapper: bearer token in memory, one transparent refresh on 401, uniform error type. */
 export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const res = await send(path, init, true)
+  const res = await sendOnce(path, init)
   if (!res.ok) throw await toError(res)
   if (res.status === 204) return undefined as T
   const text = await res.text()   // 202 Accepted and some 201s carry no body

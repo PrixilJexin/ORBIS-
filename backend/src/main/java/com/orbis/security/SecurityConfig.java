@@ -30,12 +30,14 @@ public class SecurityConfig {
 
     @Bean
     SecurityFilterChain chain(HttpSecurity http, ObjectMapper mapper, JwtService jwt, AppUserRepository users, OrganizationRepository orgs,
-                              ApiKeyAuthenticator apiKeys, RateLimiters limiters, @Value("${orbis.rate-limit.api-key-per-minute:120}") int apiKeyPerMinute) throws Exception {
+                              ApiKeyAuthenticator apiKeys, RateLimiters limiters, com.orbis.common.IdempotencyStore idempotency, @Value("${orbis.rate-limit.api-key-per-minute:120}") int apiKeyPerMinute) throws Exception {
         http
             .csrf(AbstractHttpConfigurer::disable) // stateless bearer API; cookie endpoints are guarded separately (see docs/security.md)
             .cors(c -> {})
             .addFilterBefore(new JwtAuthFilter(jwt, users, orgs), org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter.class)
             .addFilterAfter(new ApiKeyAuthFilter(apiKeys, limiters.perMinute("api-key", apiKeyPerMinute), mapper), JwtAuthFilter.class)
+            // after authorization, so requests refused by URL rules never reserve a key
+            .addFilterAfter(new com.orbis.common.IdempotencyFilter(idempotency, mapper), org.springframework.security.web.access.intercept.AuthorizationFilter.class)
             .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .headers(h -> h
                 .contentSecurityPolicy(c -> c.policyDirectives("default-src 'none'; frame-ancestors 'none'"))
@@ -68,7 +70,7 @@ public class SecurityConfig {
         c.setAllowedOrigins(Arrays.stream(origins.split(",")).map(String::trim).filter(s -> !s.isEmpty()).toList());
         c.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
         c.setAllowedHeaders(List.of("Authorization", "Content-Type", "Idempotency-Key", "X-Requested-With"));
-        c.setExposedHeaders(List.of(CorrelationIdFilter.HEADER));
+        c.setExposedHeaders(List.of(CorrelationIdFilter.HEADER, com.orbis.common.IdempotencyFilter.REPLAYED));
         c.setAllowCredentials(true);
         c.setMaxAge(3600L);
         UrlBasedCorsConfigurationSource src = new UrlBasedCorsConfigurationSource();

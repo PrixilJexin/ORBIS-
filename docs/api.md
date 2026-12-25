@@ -9,7 +9,9 @@ Base path `/api/v1`. JSON. OpenAPI served by SpringDoc at `/v3/api-docs` (Swagge
 ```
 Paging/sort/filter via `page,size,sort=field,dir&q=…&status=…`.
 
-There is no generic `Idempotency-Key` mechanism. Duplicate submissions are prevented by business keys instead: unique delivery note per goods receipt, unique supplier invoice number per supplier, unique document numbers, and row locks on the purchase order while receiving or matching (a repeat answers **409**).
+**Idempotency-Key.** Any signed-in `POST`, `PUT`, `PATCH` or `DELETE` under `/api/v1` (except `/auth/*`) may carry `Idempotency-Key: <1–255 visible ASCII characters>`, for example a UUID per user action. The first response is kept for 24 hours; a retry with the same key and the same request returns that response again with `Idempotent-Replayed: true`, and the action does not run twice. The same key with a different method, path, query or body answers **422** `IDEMPOTENCY_KEY_REUSED`; a retry while the first request is still running answers **409** `IDEMPOTENCY_REQUEST_IN_PROGRESS` (retry shortly). Keys are per user. 401, 403, 429 and 5xx answers are not kept, so those requests can be retried with the same key. Multipart uploads are matched on method, path, query, media type and length. The web app sends a fresh key with every change and repeats a request once with the same key when the connection drops.
+
+Business keys also prevent duplicates regardless of the header: unique delivery note per goods receipt, unique supplier invoice and credit note numbers per supplier, unique document numbers, and row locks on the purchase order while receiving or matching (a repeat answers **409**).
 
 | Area | Endpoints (summary) |
 |---|---|
