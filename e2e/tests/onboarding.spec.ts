@@ -19,7 +19,7 @@ test('a new organization can register, add a supplier, sign out and sign back in
   // the session survives a reload (refresh cookie) and ends on sign-out
   await page.reload()
   await expect(page.getByRole('link', { name: 'ACME' })).toBeVisible()
-  await page.getByRole('button', { name: 'Sign out' }).click()
+  await page.getByRole('button', { name: 'Sign out', exact: true }).click()
   await expect(page).toHaveURL(/\/login$/)
   await page.goto('/suppliers')
   await expect(page).toHaveURL(/\/login$/)

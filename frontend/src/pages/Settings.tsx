@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useFieldArray, useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
-import { api, post, put } from '../lib/api'
+import { api, download, errorMessage, post, put } from '../lib/api'
 import { useAuth } from '../auth/AuthContext'
 import { useAction } from '../lib/hooks'
 import { label } from '../lib/format'
@@ -32,7 +32,37 @@ type OrgForm = z.infer<typeof orgSchema>
 function OrganizationTab() {
   const { can } = useAuth()
   const q = useQuery({ queryKey: ['organization'], queryFn: () => api<Organization>('/api/v1/organization') })
-  return <QueryState q={q}>{q.data && <OrgFormView org={q.data} canEdit={can('ORG_MANAGE')} />}</QueryState>
+  return (
+    <div className="grid gap-4">
+      <QueryState q={q}>{q.data && <OrgFormView org={q.data} canEdit={can('ORG_MANAGE')} />}</QueryState>
+      {can('DATA_EXPORT') && <ExportCard />}
+    </div>
+  )
+}
+
+function ExportCard() {
+  const [documents, setDocuments] = useState(true)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const run = async () => {
+    setBusy(true)
+    setError(null)
+    try {
+      await download(`/api/v1/organization/export?documents=${documents}`, 'orbis-export.zip')
+    } catch (e) {
+      setError(errorMessage(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <Card title="Export all data">
+      <p className="mb-3 text-sm text-slate-600">Download a ZIP with everything your organization has stored: suppliers, requisitions, orders, receipts, stock, invoices, credit notes, approvals, users and the audit log as JSON, plus uploaded documents. Passwords and other secrets are never included.</p>
+      <label className="mb-3 flex items-center gap-2 text-sm"><input type="checkbox" checked={documents} onChange={(e) => setDocuments(e.target.checked)} /> Include uploaded documents</label>
+      <Button disabled={busy} onClick={() => void run()}>{busy ? 'Preparing export…' : 'Download export'}</Button>
+      <ErrorLine message={error} />
+    </Card>
+  )
 }
 function OrgFormView({ org, canEdit }: { org: Organization; canEdit: boolean }) {
   const f = useForm<OrgForm>({ resolver: zodResolver(orgSchema), defaultValues: { ...org, priceTolerancePercent: plain(org.priceTolerancePercent), taxId: org.taxId ?? '', address: org.address ?? '', contactEmail: org.contactEmail ?? '', contactPhone: org.contactPhone ?? '' } })

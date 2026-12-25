@@ -29,12 +29,12 @@ import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 public class SecurityConfig {
 
     @Bean
-    SecurityFilterChain chain(HttpSecurity http, ObjectMapper mapper, JwtService jwt, AppUserRepository users, OrganizationRepository orgs,
+    SecurityFilterChain chain(HttpSecurity http, ObjectMapper mapper, JwtService jwt, AppUserRepository users, OrganizationRepository orgs, com.orbis.identity.UserSessionRepository sessions,
                               ApiKeyAuthenticator apiKeys, RateLimiters limiters, com.orbis.common.IdempotencyStore idempotency, @Value("${orbis.rate-limit.api-key-per-minute:120}") int apiKeyPerMinute) throws Exception {
         http
             .csrf(AbstractHttpConfigurer::disable) // stateless bearer API; cookie endpoints are guarded separately (see docs/security.md)
             .cors(c -> {})
-            .addFilterBefore(new JwtAuthFilter(jwt, users, orgs), org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter.class)
+            .addFilterBefore(new JwtAuthFilter(jwt, users, orgs, sessions), org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter.class)
             .addFilterAfter(new ApiKeyAuthFilter(apiKeys, limiters.perMinute("api-key", apiKeyPerMinute), mapper), JwtAuthFilter.class)
             // after authorization, so requests refused by URL rules never reserve a key
             .addFilterAfter(new com.orbis.common.IdempotencyFilter(idempotency, mapper), org.springframework.security.web.access.intercept.AuthorizationFilter.class)

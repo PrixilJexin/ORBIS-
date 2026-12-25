@@ -31,3 +31,12 @@ export function isoDay(offsetDays = 0): string {
   d.setDate(d.getDate() + offsetDays)
   return d.toISOString().slice(0, 10)
 }
+
+/** "Firefox on Windows" from a user-agent string; good enough to recognise one's own devices. */
+export function describeDevice(ua?: string | null): string {
+  if (!ua) return 'Unknown device'
+  const browser = /Edg\//.test(ua) ? 'Edge' : /OPR\//.test(ua) ? 'Opera' : /Firefox\//.test(ua) ? 'Firefox' : /Chrome\//.test(ua) ? 'Chrome' : /Safari\//.test(ua) ? 'Safari' : null
+  const os = /iPhone|iPad/.test(ua) ? 'iOS' : /Android/.test(ua) ? 'Android' : /Windows/.test(ua) ? 'Windows' : /Mac OS X|Macintosh/.test(ua) ? 'macOS' : /Linux/.test(ua) ? 'Linux' : null
+  if (browser && os) return `${browser} on ${os}`
+  return browser ?? os ?? (ua.length > 60 ? `${ua.slice(0, 60)}…` : ua)
+}

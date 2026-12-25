@@ -28,16 +28,16 @@ public class OrganizationService {
     private final OrganizationRepository orgs;
     private final AppUserRepository users;
     private final InvitationRepository invitations;
-    private final RefreshTokenRepository refreshTokens;
+    private final com.orbis.identity.SessionService sessions;
     private final AuditService audit;
     private final Mailer mailer;
 
     public OrganizationService(OrganizationRepository orgs, AppUserRepository users, InvitationRepository invitations,
-                               RefreshTokenRepository refreshTokens, AuditService audit, Mailer mailer) {
+                               com.orbis.identity.SessionService sessions, AuditService audit, Mailer mailer) {
         this.orgs = orgs;
         this.users = users;
         this.invitations = invitations;
-        this.refreshTokens = refreshTokens;
+        this.sessions = sessions;
         this.audit = audit;
         this.mailer = mailer;
     }
@@ -130,7 +130,7 @@ public class OrganizationService {
         }
         UserStatus old = u.getStatus();
         u.setStatus(status);
-        if (status == UserStatus.DISABLED) refreshTokens.revokeAllForUser(u.getId());
+        if (status == UserStatus.DISABLED) sessions.endAll(u.getId());
         audit.record(tid, TenantContext.currentUserId(), "USER_STATUS_CHANGED", "AppUser", id, Map.of("status", old.name()), Map.of("status", status.name()));
         return UserView.of(u);
     }

@@ -53,7 +53,7 @@ public class ApiKeyAuthFilter extends OncePerRequestFilter {
                     return;
                 }
                 var a = auth.get();
-                var principal = new OrbisPrincipal(a.keyId(), a.tenantId(), "api-key:" + a.name(), EnumSet.noneOf(com.orbis.identity.Role.class));
+                var principal = new OrbisPrincipal(a.keyId(), a.tenantId(), "api-key:" + a.name(), EnumSet.noneOf(com.orbis.identity.Role.class), null);
                 Set<SimpleGrantedAuthority> authorities = new HashSet<>();
                 a.permissions().forEach(p -> authorities.add(new SimpleGrantedAuthority(p)));
                 authorities.add(new SimpleGrantedAuthority(API_ACCESS));

@@ -377,6 +377,15 @@ export interface AuditEntry {
   updated?: unknown
   createdAt: string
 }
+export interface SessionInfo {
+  id: string
+  userAgent?: string | null
+  ipAddress?: string | null
+  createdAt: string
+  lastUsedAt: string
+  expiresAt: string
+  current: boolean
+}
 export interface CreditNoteSummary {
   id: string
   number: string

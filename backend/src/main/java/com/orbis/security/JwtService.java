@@ -31,10 +31,11 @@ public class JwtService {
     public Duration accessTtl() { return accessTtl; }
 
     /** Token carries only identity; roles and tenant are re-read from the database on each request. */
-    public String issue(UUID userId, UUID tenantId) {
+    public String issue(UUID userId, UUID tenantId, UUID sessionId) {
         Instant now = Instant.now();
         var b = Jwts.builder().subject(userId.toString()).issuedAt(Date.from(now)).expiration(Date.from(now.plus(accessTtl)));
         if (tenantId != null) b.claim("tid", tenantId.toString());
+        if (sessionId != null) b.claim("sid", sessionId.toString());
         return b.signWith(key).compact();
     }
 

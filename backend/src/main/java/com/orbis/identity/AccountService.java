@@ -23,17 +23,17 @@ public class AccountService {
     private final AppUserRepository users;
     private final OrganizationRepository orgs;
     private final UserTokenRepository tokens;
-    private final RefreshTokenRepository refreshTokens;
+    private final SessionService sessions;
     private final PasswordEncoder encoder;
     private final AuditService audit;
     private final Mailer mailer;
 
-    public AccountService(AppUserRepository users, OrganizationRepository orgs, UserTokenRepository tokens, RefreshTokenRepository refreshTokens,
+    public AccountService(AppUserRepository users, OrganizationRepository orgs, UserTokenRepository tokens, SessionService sessions,
                           PasswordEncoder encoder, AuditService audit, Mailer mailer) {
         this.users = users;
         this.orgs = orgs;
         this.tokens = tokens;
-        this.refreshTokens = refreshTokens;
+        this.sessions = sessions;
         this.encoder = encoder;
         this.audit = audit;
         this.mailer = mailer;
@@ -60,19 +60,19 @@ public class AccountService {
         tokens.invalidateOpen(u.getId(), UserToken.Purpose.PASSWORD_RESET);
         u.setPasswordHash(encoder.encode(newPassword));
         u.markEmailVerified();   // the link reached the mailbox, which proves control of it
-        refreshTokens.revokeAllForUser(u.getId());
+        sessions.endAll(u.getId());
         audit.record(u.getTenantId(), u.getId(), "PASSWORD_RESET", "AppUser", u.getId(), null, null);
         mailer.send(u.getEmail(), "Your ORBIS password was changed",
                 "Hello " + u.getFullName() + ",\n\nThe password of your ORBIS account was just changed and all sessions were signed out. If this was not you, contact your administrator immediately.\n");
     }
 
     @Transactional
-    public void changePassword(UUID userId, String current, String next) {
+    public void changePassword(UUID userId, UUID currentSession, String current, String next) {
         AppUser u = users.findById(userId).orElseThrow(() -> BusinessException.notFound("User"));
         if (!encoder.matches(current, u.getPasswordHash())) throw new BusinessException(HttpStatus.FORBIDDEN, "WRONG_PASSWORD", "The current password is not correct");
         if (encoder.matches(next, u.getPasswordHash())) throw BusinessException.rule("PASSWORD_UNCHANGED", "The new password must differ from the current one");
         u.setPasswordHash(encoder.encode(next));
-        refreshTokens.revokeAllForUser(u.getId());   // other sessions end; the caller's access token stays valid until it expires
+        sessions.endOthers(u.getId(), currentSession);   // every other device is signed out; this one stays signed in
         audit.record(u.getTenantId(), u.getId(), "PASSWORD_CHANGED", "AppUser", u.getId(), null, null);
         mailer.send(u.getEmail(), "Your ORBIS password was changed", "Hello " + u.getFullName() + ",\n\nThe password of your ORBIS account was changed. If this was not you, contact your administrator immediately.\n");
     }

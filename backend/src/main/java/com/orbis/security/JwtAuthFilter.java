@@ -27,9 +27,11 @@ public class JwtAuthFilter extends OncePerRequestFilter {
     private final JwtService jwt;
     private final AppUserRepository users;
     private final OrganizationRepository orgs;
+    private final com.orbis.identity.UserSessionRepository sessions;
 
-    public JwtAuthFilter(JwtService jwt, AppUserRepository users, OrganizationRepository orgs) {
+    public JwtAuthFilter(JwtService jwt, AppUserRepository users, OrganizationRepository orgs, com.orbis.identity.UserSessionRepository sessions) {
         this.jwt = jwt;
+        this.sessions = sessions;
         this.users = users;
         this.orgs = orgs;
     }
@@ -40,7 +42,7 @@ public class JwtAuthFilter extends OncePerRequestFilter {
         String h = req.getHeader("Authorization");
         boolean[] mfaSetupRequired = {false};
         if (h != null && h.startsWith("Bearer ")) {
-            jwt.parse(h.substring(7)).ifPresent(c -> mfaSetupRequired[0] = authenticate(c.getSubject()));
+            jwt.parse(h.substring(7)).ifPresent(c -> mfaSetupRequired[0] = authenticate(c.getSubject(), c.get("sid", String.class)));
         }
         // Organization policy: until two-step sign-in is set up, only the account endpoints (to enrol) are reachable.
         if (mfaSetupRequired[0] && !req.getRequestURI().startsWith("/api/v1/auth/")) {
@@ -58,13 +60,16 @@ public class JwtAuthFilter extends OncePerRequestFilter {
     }
 
     /** @return true when the user must still set up two-step sign-in */
-    private boolean authenticate(String subject) {
+    private boolean authenticate(String subject, String sid) {
         try {
+            // a signed-out or revoked device: its access token stops working at once
+            UUID sessionId = sid == null ? null : UUID.fromString(sid);
+            if (sessionId != null && !sessions.isOpen(sessionId)) return false;
             AppUser u = users.findById(UUID.fromString(subject)).orElse(null);
             if (u == null || u.getStatus() != UserStatus.ACTIVE) return false;
             var org = u.getTenantId() == null ? null : orgs.findById(u.getTenantId()).orElse(null);
             if (u.getTenantId() != null && (org == null || org.getStatus() != OrganizationStatus.ACTIVE)) return false;
-            var principal = new OrbisPrincipal(u.getId(), u.getTenantId(), u.getEmail(), java.util.Set.copyOf(u.getRoles()));
+            var principal = new OrbisPrincipal(u.getId(), u.getTenantId(), u.getEmail(), java.util.Set.copyOf(u.getRoles()), sessionId);
             var authorities = RolePermissions.of(u.getRoles()).stream()
                     .map(p -> new SimpleGrantedAuthority(p.name())).collect(Collectors.toSet());
             SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(principal, null, authorities));

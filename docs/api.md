@@ -9,6 +9,8 @@ Base path `/api/v1`. JSON. OpenAPI served by SpringDoc at `/v3/api-docs` (Swagge
 ```
 Paging/sort/filter via `page,size,sort=field,dir&q=…&status=…`.
 
+**Decimals** (amounts, quantities, prices, tax rates, percentages) are JSON strings with exact digits, e.g. `"grandTotal": "59.50"`, in responses, webhooks and the public API; requests accept strings or numbers. Counts are plain numbers.
+
 **Idempotency-Key.** Any signed-in `POST`, `PUT`, `PATCH` or `DELETE` under `/api/v1` (except `/auth/*`) may carry `Idempotency-Key: <1–255 visible ASCII characters>`, for example a UUID per user action. The first response is kept for 24 hours; a retry with the same key and the same request returns that response again with `Idempotent-Replayed: true`, and the action does not run twice. The same key with a different method, path, query or body answers **422** `IDEMPOTENCY_KEY_REUSED`; a retry while the first request is still running answers **409** `IDEMPOTENCY_REQUEST_IN_PROGRESS` (retry shortly). Keys are per user. 401, 403, 429 and 5xx answers are not kept, so those requests can be retried with the same key. Multipart uploads are matched on method, path, query, media type and length. The web app sends a fresh key with every change and repeats a request once with the same key when the connection drops.
 
 Business keys also prevent duplicates regardless of the header: unique delivery note per goods receipt, unique supplier invoice and credit note numbers per supplier, unique document numbers, and row locks on the purchase order while receiving or matching (a repeat answers **409**).
@@ -18,6 +20,8 @@ Business keys also prevent duplicates regardless of the header: unique delivery 
 | Auth (`X-Requested-With` header required on refresh and logout) | `POST /auth/register`, `/auth/login` (answers `{mfaRequired, challenge}` instead of a session when two-step sign-in is on), `POST /auth/login/mfa` (`{challenge, code}`; authenticator or recovery code), `/auth/refresh`, `/auth/logout`, `GET /auth/me`, `POST /auth/accept-invitation` |
 | Account | `POST /auth/forgot-password` (always 202), `POST /auth/reset-password` (`{token, password}`), `POST /auth/verify-email`, `POST /auth/resend-verification`, `POST /auth/change-password`, `PUT /auth/me/preferences` (`{emailNotifications}`) |
 | Two-step sign-in | `POST /auth/mfa/setup` (secret + otpauth URI), `POST /auth/mfa/enable` (`{code}` → 10 recovery codes, shown once), `POST /auth/mfa/disable` (`{password, code}`), `POST /auth/mfa/recovery-codes` (new set), `GET /auth/mfa` (codes left). Organizations can require it (`requireMfa` in `PUT /organization`); until a user enrols every non-auth call answers 403 `MFA_SETUP_REQUIRED` |
+| Signed-in devices | `GET /auth/sessions` (browser, address, sign-in and last-use times, `current`), `DELETE /auth/sessions/{id}` (signs that device out at once; for the current one the refresh cookie is cleared too), `POST /auth/sessions/revoke-others` (`{revoked}`). Changing the password keeps this device and signs out all others; a password reset or disabling a user signs out everywhere |
+| Data export (owners, `DATA_EXPORT`) | `GET /organization/export?documents=true\|false`: a ZIP of the whole organization, see below; 3 per minute |
 | Organization | `GET/PUT /organization`, `GET/PUT /organization/settings`, `POST /organization/invitations`, `GET /users`, `PUT /users/{id}/roles`, `PUT /users/{id}/status` |
 | Platform admin | `GET /platform/organizations`, `POST /platform/organizations/{id}/suspend|activate`, `GET /platform/metrics` |
 | Suppliers | CRUD `/suppliers`, `POST /{id}/archive`, `GET /suppliers/{id}/purchase-history`, `POST /suppliers/import?dryRun=true\|false` (multipart CSV), `GET /suppliers/import-template.csv` |
@@ -50,6 +54,15 @@ A supplier credit note corrects an **approved or paid** invoice (an approved inv
 - The supplier's credit note number is unique per supplier unless cancelled (409 `DUPLICATE_CREDIT_NOTE`).
 - Lifecycle `DRAFT → PENDING_APPROVAL → APPROVED → SETTLED`, or `CANCELLED` from draft or approval. Approval is one step by `INVOICE_OVERRIDE` (finance manager or owner); with segregation of duties not by the person who entered it. Rejecting needs a comment and returns the note to draft. `settle` (`INVOICE_PAY`, `{settlementReference, settledAt}`) records the refund or the offset against a payment.
 - Approved and settled credit notes reduce the invoice's `netPayable` and the analytics figures `payablesOutstanding`, `payablesOverdue` and `payablesAging`. They do not change three-way-matching quantities.
+
+## Organization export
+`GET /organization/export` streams `orbis-export-<org>-<date>.zip`:
+
+- `data/<table>.json`: one JSON array per table, column names as in the database, read in a single repeatable-read transaction so all files show the same moment. Users carry their `roles`.
+- `documents/<attachment id>/<file name>`: the uploaded files (unless `documents=false`); `data/attachment.json` holds owner and SHA-256 for each.
+- `manifest.json`: organization, time, exporting user, row count per table, documents included, and any document that could not be read from storage.
+
+Never included: password hashes, two-step sign-in secrets, API key hashes, webhook secrets, invitation tokens, and the session, token, recovery-code and idempotency tables. Every export is audited (`ORGANIZATION_EXPORTED`). A test fails when a new table holding tenant data is neither exported nor explicitly excluded.
 
 ## CSV import
 `POST /suppliers/import` and `POST /products/import` take a multipart `file` (UTF-8 CSV, comma or semicolon separated, optional BOM, at most 2 MB and 5,000 rows). Column headers are the field names of the single-record request (`code`, `legalName`, … / `sku`, `name`, `unit`, …; case, spaces and underscores are ignored); the template endpoints return the header line.

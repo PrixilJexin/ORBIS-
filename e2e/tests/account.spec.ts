@@ -27,7 +27,7 @@ test('two-step sign-in: enrol with an authenticator app, then sign in with a cod
   await page.getByRole('button', { name: 'I have saved them' }).click()
   await expect(page.getByText('Sign-in asks for a code from your authenticator app.')).toBeVisible()
 
-  await page.getByRole('button', { name: 'Sign out' }).click()
+  await page.getByRole('button', { name: 'Sign out', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible()
   await page.getByLabel('E-mail', { exact: true }).fill(email)
   await page.getByLabel('Password').fill(PASSWORD)
@@ -57,6 +57,8 @@ test('suppliers can be imported from a spreadsheet export', async ({ page }) => 
 test('forgot password always answers the same way', async ({ page }) => {
   await page.goto('/login')
   await page.getByRole('link', { name: 'Forgot your password?' }).click()
+  // the sign-in page has an "E-mail" field too: wait until the reset form is the one on screen
+  await expect(page.getByRole('heading', { name: 'Reset your password' })).toBeVisible()
   await page.getByLabel('E-mail').fill('nobody-at-all@e2e.test')
   await page.getByRole('button', { name: 'Send reset link' }).click()
   await expect(page.getByText(/If an account exists for nobody-at-all@e2e.test/)).toBeVisible()

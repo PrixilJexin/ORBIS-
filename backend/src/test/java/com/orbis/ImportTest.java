@@ -107,7 +107,7 @@ class ImportTest extends ProcurementTestBase {
         String csv = "sku,name,unit,unitCost,reorderThreshold,category\nP-1,Steel plate,kg,1.85,60,Raw\nP-2,Bolt M8,pcs,0.0425,1000,Parts\n";
         assertThat(upload(t.pm(), "/api/v1/products/import", csv, false).getBody().get("imported").asInt()).isEqualTo(2);
         JsonNode p = call(HttpMethod.GET, "/api/v1/products?q=P-2", t.pm().token(), null).getBody().at("/items/0");
-        assertThat(p.get("unitCost").decimalValue()).isEqualByComparingTo("0.0425");
+        assertThat(new java.math.BigDecimal(p.get("unitCost").asText())).isEqualByComparingTo("0.0425");
 
         var bad = upload(t.pm(), "/api/v1/products/import", "sku,name,unit,unitCost\nP-3,X,pcs,abc\nP-4,Y,pcs,-1\n", true);
         assertThat(bad.getBody().get("errors").findValuesAsText("field")).containsExactly("unitCost", "unitCost");

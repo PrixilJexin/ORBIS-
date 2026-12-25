@@ -15,4 +15,7 @@ public interface RefreshTokenRepository extends JpaRepository<RefreshToken, UUID
 
     @Modifying @Query("update RefreshToken t set t.revokedAt = current_timestamp where t.userId = :u and t.revokedAt is null")
     int revokeAllForUser(@Param("u") UUID userId);
+
+    @Modifying @Query("update RefreshToken t set t.revokedAt = current_timestamp where t.userId = :u and t.familyId <> :keep and t.revokedAt is null")
+    int revokeOthers(@Param("u") UUID userId, @Param("keep") UUID keepFamily);
 }

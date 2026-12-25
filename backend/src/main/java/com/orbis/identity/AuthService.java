@@ -25,6 +25,7 @@ public class AuthService {
     private final AppUserRepository users;
     private final OrganizationRepository orgs;
     private final RefreshTokenRepository refreshTokens;
+    private final SessionService sessions;
     private final InvitationRepository invitations;
     private final PasswordEncoder encoder;
     private final JwtService jwt;
@@ -38,12 +39,13 @@ public class AuthService {
     static final Duration MFA_CHALLENGE_TTL = Duration.ofMinutes(5);
     static final int MFA_MAX_ATTEMPTS = 5;
 
-    public AuthService(AppUserRepository users, OrganizationRepository orgs, RefreshTokenRepository refreshTokens,
+    public AuthService(AppUserRepository users, OrganizationRepository orgs, RefreshTokenRepository refreshTokens, SessionService sessions,
                        InvitationRepository invitations, PasswordEncoder encoder, JwtService jwt, AuditService audit,
                        Mailer mailer, AccountService accounts, MfaService mfa, UserTokenRepository userTokens, @Value("${orbis.refresh-ttl-days:14}") long refreshDays) {
         this.users = users;
         this.orgs = orgs;
         this.refreshTokens = refreshTokens;
+        this.sessions = sessions;
         this.invitations = invitations;
         this.encoder = encoder;
         this.jwt = jwt;
@@ -106,7 +108,7 @@ public class AuthService {
     public Session refresh(String rawToken) {
         RefreshToken t = refreshTokens.findByTokenHash(Tokens.hash(rawToken)).orElseThrow(AuthService::invalidRefresh);
         if (t.isRotated() || t.isRevoked()) {
-            refreshTokens.revokeFamily(t.getFamilyId());
+            sessions.end(t.getFamilyId());
             if (t.isRotated() && !t.isRevoked()) {
                 audit.record(null, t.getUserId(), "REFRESH_TOKEN_REUSE_DETECTED", "AppUser", t.getUserId(), null, null);
             }
@@ -116,13 +118,13 @@ public class AuthService {
         AppUser u = users.findById(t.getUserId()).orElseThrow(AuthService::invalidRefresh);
         assertCanSignIn(u);
         t.markRotated();
-        return startSession(u, t.getFamilyId());
+        return startSession(u, t.getFamilyId(), true);
     }
 
     @Transactional
     public void logout(String rawToken) {
         if (rawToken == null) return;
-        refreshTokens.findByTokenHash(Tokens.hash(rawToken)).ifPresent(t -> refreshTokens.revokeFamily(t.getFamilyId()));
+        refreshTokens.findByTokenHash(Tokens.hash(rawToken)).ifPresent(t -> sessions.end(t.getFamilyId()));
     }
 
     @Transactional
@@ -152,10 +154,14 @@ public class AuthService {
         }
     }
 
-    private Session startSession(AppUser u, UUID family) {
+    private Session startSession(AppUser u, UUID family) { return startSession(u, family, false); }
+
+    private Session startSession(AppUser u, UUID family, boolean refreshed) {
         String raw = Tokens.random();
-        refreshTokens.save(new RefreshToken(u.getId(), family, Tokens.hash(raw), Instant.now().plus(refreshTtl)));
-        var resp = new TokenResponse(jwt.issue(u.getId(), u.getTenantId()), jwt.accessTtl().toSeconds(), UserView.of(u, orgRequiresMfa(u)));
+        Instant expires = Instant.now().plus(refreshTtl);
+        refreshTokens.save(new RefreshToken(u.getId(), family, Tokens.hash(raw), expires));
+        if (refreshed) sessions.refreshed(family, u.getId(), expires); else sessions.opened(family, u.getId(), expires);
+        var resp = new TokenResponse(jwt.issue(u.getId(), u.getTenantId(), family), jwt.accessTtl().toSeconds(), UserView.of(u, orgRequiresMfa(u)));
         return new Session(resp, raw);
     }
 

@@ -28,6 +28,7 @@ public class AuthController {
     private final MfaService mfa;
     private final RateLimit forgotLimiter;
     private final boolean secureCookie;
+    private final SessionService sessions;
     private final Duration refreshTtl;
     private final RateLimit limiter;
     /** Refresh tokens are 256-bit random, so guessing is not a concern; the limit only bounds abuse and is higher so shared office IPs keep working. */
@@ -35,7 +36,7 @@ public class AuthController {
     /** Slows password guessing against one account even when the attempts come from many addresses. */
     private final RateLimit accountLimiter;
 
-    public AuthController(AuthService auth, AccountService accounts, MfaService mfa,
+    public AuthController(AuthService auth, AccountService accounts, MfaService mfa, SessionService sessions,
                           @Value("${orbis.cookie-secure:true}") boolean secureCookie,
                           @Value("${orbis.refresh-ttl-days:14}") long refreshDays,
                           @Value("${orbis.rate-limit.auth-per-minute:20}") int perMinute,
@@ -44,6 +45,7 @@ public class AuthController {
         this.auth = auth;
         this.accounts = accounts;
         this.mfa = mfa;
+        this.sessions = sessions;
         this.forgotLimiter = limiters.perMinute("forgot-password", 3);
         this.secureCookie = secureCookie;
         this.refreshTtl = Duration.ofDays(refreshDays);
@@ -141,7 +143,7 @@ public class AuthController {
     @PostMapping("/change-password")
     ResponseEntity<Void> changePassword(@Valid @RequestBody ChangePasswordRequest r, HttpServletRequest req) {
         throttle(req);
-        accounts.changePassword(TenantContext.currentUserId(), r.currentPassword(), r.newPassword());
+        accounts.changePassword(TenantContext.currentUserId(), TenantContext.principal().sessionId(), r.currentPassword(), r.newPassword());
         return ResponseEntity.noContent().build();
     }
 
@@ -165,6 +167,24 @@ public class AuthController {
         auth.logout(cookie(req));
         return ResponseEntity.noContent().header(HttpHeaders.SET_COOKIE, cookie("", Duration.ZERO).toString()).build();
     }
+
+    // ---------- signed-in devices ----------
+
+    @GetMapping("/sessions")
+    java.util.List<SessionService.SessionView> sessions() { return sessions.mine(); }
+
+    /** Signs a device out. Ending the current one also clears this browser's refresh cookie. */
+    @DeleteMapping("/sessions/{id}")
+    ResponseEntity<Void> endSession(@PathVariable java.util.UUID id) {
+        boolean current = id.equals(TenantContext.principal().sessionId());
+        sessions.endMine(id);
+        var res = ResponseEntity.noContent();
+        if (current) res.header(HttpHeaders.SET_COOKIE, cookie("", Duration.ZERO).toString());
+        return res.build();
+    }
+
+    @PostMapping("/sessions/revoke-others")
+    java.util.Map<String, Integer> endOtherSessions() { return java.util.Map.of("revoked", sessions.endMyOthers()); }
 
     @GetMapping("/me")
     UserView me() {

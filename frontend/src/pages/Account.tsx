@@ -4,11 +4,11 @@ import QRCode from 'qrcode'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
-import { api, post, put } from '../lib/api'
+import { api, del, post, put } from '../lib/api'
 import { useAuth } from '../auth/AuthContext'
 import { useAction } from '../lib/hooks'
-import { label } from '../lib/format'
-import type { User } from '../lib/types'
+import { dateTime, describeDevice, label } from '../lib/format'
+import type { SessionInfo, User } from '../lib/types'
 import { Alert, Badge, Button, Card, DL, Field, Input, PageHeader } from '../components/ui'
 import { ErrorLine } from '../components/Shared'
 
@@ -109,6 +109,35 @@ function MfaCard({ user, onChange }: { user: User; onChange: () => Promise<void>
   )
 }
 
+function SessionsCard() {
+  const { logout } = useAuth()
+  const q = useQuery({ queryKey: ['sessions'], queryFn: () => api<SessionInfo[]>('/api/v1/auth/sessions') })
+  const end = useAction((id: string) => del(`/api/v1/auth/sessions/${id}`), [['sessions']])
+  const others = useAction(() => post<{ revoked: number }>('/api/v1/auth/sessions/revoke-others'), [['sessions']])
+  const list = q.data ?? []
+  return (
+    <Card title="Signed-in devices" actions={list.length > 1 && <Button variant="secondary" disabled={others.isPending} onClick={() => window.confirm('Sign out on all other devices?') && others.mutate(undefined)}>Sign out all other devices</Button>}>
+      {q.isError ? <ErrorLine message="Could not load your devices" /> : (
+        <ul className="divide-y divide-slate-100">
+          {list.map((s) => (
+            <li key={s.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
+              <span>
+                <span className="font-medium">{describeDevice(s.userAgent)}</span> {s.current && <Badge tone="green">This device</Badge>}
+                <span className="block text-xs text-slate-500">{s.ipAddress ?? 'unknown address'} · signed in {dateTime(s.createdAt)} · last active {dateTime(s.lastUsedAt)}</span>
+              </span>
+              {s.current
+                ? <Button variant="ghost" onClick={() => void logout()}>Sign out this device</Button>
+                : <Button variant="secondary" disabled={end.isPending} aria-label={`Sign out ${describeDevice(s.userAgent)}`} onClick={() => end.mutate(s.id)}>Sign out</Button>}
+            </li>
+          ))}
+        </ul>
+      )}
+      {others.data && <p className="mt-2 text-sm text-slate-600">{others.data.revoked === 1 ? '1 device was' : `${others.data.revoked} devices were`} signed out.</p>}
+      <ErrorLine message={end.message ?? others.message} />
+    </Card>
+  )
+}
+
 export default function Account() {
   const { user, updateUser } = useAuth()
   const [resent, setResent] = useState(false)
@@ -142,6 +171,7 @@ export default function Account() {
         </Card>
         <MfaCard user={user} onChange={reload} />
         <PasswordCard />
+        <SessionsCard />
       </div>
     </>
   )
