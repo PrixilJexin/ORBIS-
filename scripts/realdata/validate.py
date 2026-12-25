@@ -315,8 +315,8 @@ def main():
         exec_date = time.strftime('%Y-%m-%d', time.gmtime(time.time() + 86400 * 2))
         run = fm.post('/api/v1/payment-runs', dict(executionDate=exec_date, invoiceIds=ids))
         if Decimal(str(run['total'])) != want_total or run['itemCount'] != len(ids): bad('payment-run-total', f'ORBIS {run["total"]}/{run["itemCount"]} vs oracle {want_total}/{len(ids)}')
-        st = (fm.raw('POST', f'/api/v1/payment-runs/{run["id"]}/confirm', {}, allow=(422,)) or {}).get('__status')
-        if st != 422: bad('payment-run-four-eyes', f'creator could confirm their own run (HTTP {st})')
+        st = (fm.raw('POST', f'/api/v1/payment-runs/{run["id"]}/confirm', {}, allow=(403, 422)) or {}).get('__status')
+        if st != 403: bad('payment-run-four-eyes', f'creator could confirm their own run (HTTP {st})')
         try: st = (fm.raw('GET', f'/api/v1/payment-runs/{run["id"]}/sepa.xml', allow=(422,)) or {}).get('__status')
         except ValueError: st = 200      # an XML file came back
         if st != 422: bad('payment-run-sepa-gbp', f'SEPA file offered for a GBP run (HTTP {st})')
