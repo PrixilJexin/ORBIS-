@@ -157,5 +157,13 @@ A real browser run found a UI/API contract mismatch (requisition form omitted re
 | `terraform fmt -check` / `validate` | pass; never applied |
 
 ### Still open
-- Needs the owner: first git commit and a remote (the repository has no commits), running CI, an AWS account to apply Terraform and rehearse a restore, an SMTP provider with a verified sending domain.
-- Product scope not built: SSO (OIDC/SAML), credit notes and non-PO invoices, multi-currency, budgets/cost centres, payment execution, `Idempotency-Key`, RFQ/contracts, supplier portal, localisation.
+- Needs the owner: a git remote (local commits exist since 2026-12-25), running CI, an AWS account to apply Terraform and rehearse a restore, an SMTP provider with a verified sending domain.
+- Product scope not built: SSO (OIDC/SAML), non-PO invoices, multi-currency, budgets/cost centres, payment execution, `Idempotency-Key`, RFQ/contracts, supplier portal, localisation.
+
+## Phase 12 — Supplier credit notes (2026-12-25)
+- Credit notes against approved or paid invoices: returns, price corrections, damage. V010 (`credit_note`, `credit_note_line`).
+- Rules: per-line quantity and price capped at the invoice; the cumulative net credit per invoice line can never exceed the line (checked under a row lock on the invoice); tax rate always taken from the invoice line; supplier credit number unique per supplier.
+- One-step approval by finance (`INVOICE_OVERRIDE`) with segregation of duties, rejection with a reason, settlement with a reference (`INVOICE_PAY`), audit entries, status history and notifications to finance and to the creator.
+- Invoices show `creditedTotal` and `netPayable`; payables outstanding, overdue and aging in analytics are now net of approved credit.
+- UI: "Credit notes" panel on the invoice page (enter, submit, approve, reject, settle, cancel); notification links open the invoice. The "Cancel" button no longer appears on approved invoices, which the server always refused.
+- Verification: CreditNoteTest 5 (lifecycle and totals, cumulative caps, concurrent submissions, approval rules, tenant isolation). The concurrency test was checked to fail with the row lock removed. Backend **177 tests, 0 failures**; Vitest **43 pass** (3 new).

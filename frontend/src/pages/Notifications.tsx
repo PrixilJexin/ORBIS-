@@ -12,6 +12,7 @@ const PATHS: Record<string, string> = {
   PurchaseRequisition: '/requisitions', Requisition: '/requisitions', REQUISITION: '/requisitions',
   PurchaseOrder: '/purchase-orders', PURCHASE_ORDER: '/purchase-orders',
   Invoice: '/invoices', INVOICE: '/invoices',
+  CREDIT_NOTE: '/invoices/credit-notes', CreditNote: '/invoices/credit-notes',
   Product: '/stock', PRODUCT: '/stock',
 }
 

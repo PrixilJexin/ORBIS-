@@ -20,6 +20,9 @@ import org.springframework.transaction.annotation.Transactional;
  */
 @Service
 public class AnalyticsService {
+    /** What is still owed on an approved invoice: its total minus approved or settled credit notes. Used with alias i. */
+    private static final String NET_PAYABLE = "(i.grand_total - coalesce((SELECT sum(c.grand_total) FROM credit_note c WHERE c.tenant_id=i.tenant_id AND c.invoice_id=i.id AND c.status IN ('APPROVED','SETTLED')),0))";
+
     private static final String COMMITTED = "('APPROVED','SENT','PARTIALLY_RECEIVED','FULLY_RECEIVED','CLOSED')";
     private final JdbcTemplate jdbc;
 
@@ -65,8 +68,9 @@ public class AnalyticsService {
         m.put("spendInPeriod", sum("SELECT coalesce(sum(grand_total),0) FROM purchase_order WHERE tenant_id=? AND status IN " + COMMITTED + " AND order_date BETWEEN ? AND ?", t, r.from(), r.to()));
         m.put("invoicesAwaitingApproval", count("SELECT count(*) FROM invoice WHERE tenant_id=? AND status='PENDING_APPROVAL'", t));
         m.put("invoicesWithMatchExceptions", count("SELECT count(*) FROM invoice WHERE tenant_id=? AND status='MATCH_EXCEPTION'", t));
-        m.put("payablesOutstanding", sum("SELECT coalesce(sum(grand_total),0) FROM invoice WHERE tenant_id=? AND status='APPROVED'", t));
-        m.put("payablesOverdue", sum("SELECT coalesce(sum(grand_total),0) FROM invoice WHERE tenant_id=? AND status='APPROVED' AND due_date < ?", t, today));
+        m.put("payablesOutstanding", sum("SELECT coalesce(sum(" + NET_PAYABLE + "),0) FROM invoice i WHERE i.tenant_id=? AND i.status='APPROVED'", t));
+        m.put("payablesOverdue", sum("SELECT coalesce(sum(" + NET_PAYABLE + "),0) FROM invoice i WHERE i.tenant_id=? AND i.status='APPROVED' AND i.due_date < ?", t, today));
+        m.put("creditNotesAwaitingApproval", count("SELECT count(*) FROM credit_note WHERE tenant_id=? AND status='PENDING_APPROVAL'", t));
         m.put("inventoryValue", inventoryValue(t));
         m.put("lowStockProducts", lowStockCount(t));
         m.put("outOfStockProducts", count("""
@@ -160,9 +164,10 @@ public class AnalyticsService {
         m.put("paidInPeriod", sum("SELECT coalesce(sum(grand_total),0) FROM invoice WHERE tenant_id=? AND status='PAID' AND paid_at BETWEEN ? AND ?", t, r.from(), r.to()));
         m.put("payablesAging", rows("""
             SELECT bucket, count(*) AS invoices, sum(grand_total) AS total FROM (
-              SELECT grand_total, CASE WHEN due_date >= ? THEN '1_NOT_DUE' WHEN ? - due_date <= 30 THEN '2_OVERDUE_1_30'
-                                       WHEN ? - due_date <= 60 THEN '3_OVERDUE_31_60' ELSE '4_OVERDUE_60_PLUS' END AS bucket
-              FROM invoice WHERE tenant_id=? AND status='APPROVED') x GROUP BY bucket ORDER BY bucket""", today, today, today, t));
+              SELECT """ + NET_PAYABLE + """
+                      AS grand_total, CASE WHEN i.due_date >= ? THEN '1_NOT_DUE' WHEN ? - i.due_date <= 30 THEN '2_OVERDUE_1_30'
+                                       WHEN ? - i.due_date <= 60 THEN '3_OVERDUE_31_60' ELSE '4_OVERDUE_60_PLUS' END AS bucket
+              FROM invoice i WHERE i.tenant_id=? AND i.status='APPROVED') x GROUP BY bucket ORDER BY bucket""", today, today, today, t));
         long total = count("SELECT count(*) FROM invoice WHERE tenant_id=? AND status <> 'CANCELLED' AND invoice_date BETWEEN ? AND ?", t, r.from(), r.to());
         long withExceptions = count("""
             SELECT count(*) FROM invoice i WHERE i.tenant_id=? AND i.status <> 'CANCELLED' AND i.invoice_date BETWEEN ? AND ?

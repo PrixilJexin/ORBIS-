@@ -18,9 +18,13 @@ public class InvoiceHistoryEntry extends TenantOwnedEntity {
     protected InvoiceHistoryEntry() {}
 
     InvoiceHistoryEntry(UUID tenantId, UUID invoiceId, String from, String to, UUID userId, String comment) {
+        this(tenantId, "INVOICE", invoiceId, from, to, userId, comment);
+    }
+
+    InvoiceHistoryEntry(UUID tenantId, String entityType, UUID entityId, String from, String to, UUID userId, String comment) {
         super(tenantId);
-        this.entityType = "INVOICE";
-        this.entityId = invoiceId;
+        this.entityType = entityType;
+        this.entityId = entityId;
         this.fromStatus = from;
         this.toStatus = to;
         this.userId = userId;

@@ -261,6 +261,8 @@ export interface Invoice extends InvoiceSummary {
   createdBy?: string
   paymentReference?: string | null
   paidAt?: string | null
+  creditedTotal: string
+  netPayable: string
   openExceptions: number
   lines: InvoiceLine[]
   exceptions: InvoiceException[]
@@ -374,4 +376,40 @@ export interface AuditEntry {
   previous?: unknown
   updated?: unknown
   createdAt: string
+}
+export interface CreditNoteSummary {
+  id: string
+  number: string
+  invoiceId: string
+  invoiceNumber: string
+  supplierName: string
+  supplierCreditNumber: string
+  creditDate: string
+  reason: 'PRICE_CORRECTION' | 'RETURN' | 'DAMAGED' | 'OTHER'
+  currency: string
+  grandTotal: string
+  status: 'DRAFT' | 'PENDING_APPROVAL' | 'APPROVED' | 'SETTLED' | 'CANCELLED'
+}
+export interface CreditNote extends CreditNoteSummary {
+  subtotal: string
+  taxTotal: string
+  notes?: string | null
+  createdBy: string
+  createdByName?: string | null
+  decidedByName?: string | null
+  decisionComment?: string | null
+  settlementReference?: string | null
+  settledAt?: string | null
+  lines: { id: string; lineNo: number; invoiceLineId: string; invoiceLineNo: number; description: string; quantity: string; unitPrice: string; taxRate: string; lineTotal: string }[]
+}
+export interface CreditableLine {
+  invoiceLineId: string
+  lineNo: number
+  description: string
+  invoicedQuantity: string
+  unitPrice: string
+  taxRate: string
+  lineSubtotal: string
+  creditedSubtotal: string
+  remainingSubtotal: string
 }

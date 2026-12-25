@@ -40,7 +40,7 @@ public final class InvoiceDtos {
     public record InvoiceView(UUID id, String number, UUID supplierId, String supplierName, UUID purchaseOrderId, String purchaseOrderNumber,
                               String supplierInvoiceNumber, LocalDate invoiceDate, LocalDate dueDate, String currency, BigDecimal subtotal, BigDecimal taxTotal,
                               BigDecimal grandTotal, BigDecimal declaredTotal, InvoiceStatus status, String notes, UUID createdBy, String createdByName,
-                              String paymentReference, LocalDate paidAt, long openExceptions, List<LineView> lines, List<ExceptionView> exceptions,
+                              String paymentReference, LocalDate paidAt, BigDecimal creditedTotal, BigDecimal netPayable, long openExceptions, List<LineView> lines, List<ExceptionView> exceptions,
                               Instant createdAt) {}
 
     public record InvoiceSummary(UUID id, String number, UUID supplierId, String supplierName, String purchaseOrderNumber, String supplierInvoiceNumber,

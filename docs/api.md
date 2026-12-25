@@ -23,7 +23,8 @@ There is no generic `Idempotency-Key` mechanism. Duplicate submissions are preve
 | Purchase orders | CRUD `/purchase-orders`, `POST /{id}/submit|approve|send|cancel|close`, `GET /{id}/pdf`, `/{id}/history` |
 | Catalogue/Inventory | `/products`, `POST /products/import?dryRun=` (multipart CSV), `GET /products/import-template.csv`, `/warehouses`, `/inventory/stock`, `/inventory/movements`, `POST /inventory/{adjust|transfer|reserve|release|consume}`, `GET /inventory/dashboard` |
 | Goods receipts | `POST /goods-receipts` (partial deliveries, damaged/rejected, duplicate delivery note -> 409), `GET /goods-receipts`, `GET /{id}`, `GET /expected/{purchaseOrderId}` |
-| Invoices | `POST/GET /invoices`, `GET|PUT /invoices/{id}`, `POST /{id}/submit` (runs three-way matching), `GET /{id}/match` (live PO x receipt x invoice comparison), `POST /{id}/exceptions/{exceptionId}/override` (finance, reason required), `POST /{id}/approve|reject|pay|cancel`, `GET /{id}/history`; `GET /invoices?supplierId=` is the supplier invoice history |
+| Invoices | `POST/GET /invoices`, `GET|PUT /invoices/{id}`, `POST /{id}/submit` (runs three-way matching), `GET /{id}/match` (live PO x receipt x invoice comparison), `POST /{id}/exceptions/{exceptionId}/override` (finance, reason required), `POST /{id}/approve|reject|pay|cancel`, `GET /{id}/history`; `GET /invoices?supplierId=` is the supplier invoice history. Invoice views carry `creditedTotal` and `netPayable` |
+| Credit notes | `POST/GET /credit-notes` (`?status=&supplierId=&invoiceId=&q=`), `GET\|PUT /credit-notes/{id}`, `POST /{id}/submit\|approve\|reject\|settle\|cancel`, `GET /{id}/history`; `GET /invoices/{id}/credit-notes`, `GET /invoices/{id}/creditable` |
 | Attachments | `POST /attachments` (multipart: ownerType = INVOICE / GOODS_RECEIPT / REQUISITION, ownerId, file), `GET /attachments?ownerType=&ownerId=`, `GET /attachments/{id}/download`, `DELETE /attachments/{id}`. PDF, PNG, JPEG up to 10 MB, type detected from file content |
 | Workflow | `GET/PUT /workflow/definitions`, `GET /approvals/inbox`, `POST /approvals/{taskId}/approve|reject|request-info|delegate` |
 | Notifications | `GET /notifications`, `GET /notifications/unread-count`, `POST /{id}/read`, `POST /read-all` |
@@ -38,6 +39,15 @@ Status codes: 400 validation, 401 unauthenticated, 403 lacking permission, 404 n
 Events are the audit actions listed by `GET /integrations/webhook-events` plus `webhook.test`. Each delivery is a `POST` of JSON `{ id, event, createdAt, entity: { type, id }, data }` with headers `X-Orbis-Event`, `X-Orbis-Delivery`, `X-Orbis-Timestamp` and `X-Orbis-Signature: sha256=<hex HMAC-SHA256(secret, timestamp + "." + rawBody)>`. Any 2xx response is success. Failures are retried after 30 s, 60 s, 2 min … (doubling, capped at 1 h) up to 6 attempts, then marked FAILED and can be retried by hand. Receivers should verify the signature, reject timestamps older than a few minutes, and de-duplicate on `X-Orbis-Delivery` (delivery is at-least-once).
 
 OpenAPI is served at `/v3/api-docs` (Swagger UI at `/swagger-ui.html` in the `dev` profile only).
+
+## Credit notes
+A supplier credit note corrects an **approved or paid** invoice (an approved invoice cannot be cancelled). Each line names an invoice line (`invoiceLineId`, `quantity`, `unitPrice`) and always takes that line's tax rate. A returned item is credited at the invoiced price; a price correction credits the full quantity at the price difference.
+
+- Quantity per line cannot exceed the invoiced quantity, and the unit price cannot exceed the invoiced price (422 `QUANTITY_EXCEEDS_INVOICE` / `PRICE_EXCEEDS_INVOICE`).
+- The net amount credited per invoice line, over all credit notes in approval, approved or settled, can never exceed the line's net amount (422 `CREDIT_EXCEEDS_INVOICE`). Submissions lock the invoice row, so two notes submitted at once cannot both use the same amount. `GET /invoices/{id}/creditable` shows what is left.
+- The supplier's credit note number is unique per supplier unless cancelled (409 `DUPLICATE_CREDIT_NOTE`).
+- Lifecycle `DRAFT → PENDING_APPROVAL → APPROVED → SETTLED`, or `CANCELLED` from draft or approval. Approval is one step by `INVOICE_OVERRIDE` (finance manager or owner); with segregation of duties not by the person who entered it. Rejecting needs a comment and returns the note to draft. `settle` (`INVOICE_PAY`, `{settlementReference, settledAt}`) records the refund or the offset against a payment.
+- Approved and settled credit notes reduce the invoice's `netPayable` and the analytics figures `payablesOutstanding`, `payablesOverdue` and `payablesAging`. They do not change three-way-matching quantities.
 
 ## CSV import
 `POST /suppliers/import` and `POST /products/import` take a multipart `file` (UTF-8 CSV, comma or semicolon separated, optional BOM, at most 2 MB and 5,000 rows). Column headers are the field names of the single-record request (`code`, `legalName`, … / `sku`, `name`, `unit`, …; case, spaces and underscores are ignored); the template endpoints return the header line.

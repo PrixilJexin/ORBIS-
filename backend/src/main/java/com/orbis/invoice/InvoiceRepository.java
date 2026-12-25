@@ -1,17 +1,24 @@
 package com.orbis.invoice;
 
 import com.orbis.tenancy.TenantRepository;
+import jakarta.persistence.LockModeType;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 interface InvoiceRepository extends TenantRepository<Invoice> {
     Optional<Invoice> findByIdAndTenantId(UUID id, UUID tenantId);
+
+    /** Serializes credit-note checks against one invoice. */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select i from Invoice i where i.id = :id and i.tenantId = :tenantId")
+    Optional<Invoice> lockByIdAndTenantId(@Param("id") UUID id, @Param("tenantId") UUID tenantId);
 
     boolean existsByTenantIdAndSupplierIdAndSupplierInvoiceKeyAndStatusNotAndIdNot(UUID tenantId, UUID supplierId, String key, InvoiceStatus status, UUID id);
 

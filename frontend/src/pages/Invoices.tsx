@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { Link, Route, Routes, useNavigate, useParams } from 'react-router-dom'
+import { Link, Navigate, Route, Routes, useNavigate, useParams } from 'react-router-dom'
 import { useFieldArray, useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
@@ -12,6 +12,8 @@ import type { HistoryItem, Invoice, InvoiceSummary, MatchView, Page, PurchaseOrd
 import { Alert, Badge, Button, Card, DL, Empty, Field, Input, Modal, PageHeader, Pager, Select, StatusBadge, Table, Td, Textarea } from '../components/ui'
 import { ApprovalTrail, Attachments, CommentDialog, ErrorLine, History, QueryState } from '../components/Shared'
 import { decimal, plain } from '../lib/validation'
+import { CreditNotesPanel } from '../components/CreditNotes'
+import type { CreditNote } from '../lib/types'
 
 const schema = z.object({
   purchaseOrderId: z.string().min(1, 'Choose a purchase order'),
@@ -189,15 +191,16 @@ function Detail() {
                 <Button variant="danger" onClick={() => setRejecting(true)}>Reject</Button>
               </>}
               {i.status === 'APPROVED' && can('INVOICE_PAY') && <Button onClick={() => setPaying(true)}>Record payment</Button>}
-              {write && ['DRAFT', 'MATCH_EXCEPTION', 'PENDING_APPROVAL', 'APPROVED'].includes(i.status) && <Button variant="secondary" onClick={() => window.confirm('Cancel this invoice?') && act.mutate({ path: 'cancel' })}>Cancel</Button>}
+              {write && ['DRAFT', 'MATCH_EXCEPTION', 'PENDING_APPROVAL'].includes(i.status) && <Button variant="secondary" onClick={() => window.confirm('Cancel this invoice?') && act.mutate({ path: 'cancel' })}>Cancel</Button>}
             </>
           } />
           <div className="space-y-4">
             <ErrorLine message={act.message} />
             {i.status === 'MATCH_EXCEPTION' && <Alert tone="warning">This invoice did not match the purchase order and goods received. Fix the invoice and re-run the match, or ask a finance manager to override each exception with a reason.</Alert>}
-            <Card title="Details"><DL items={[['Purchase order', can('PO_READ') ? <Link className="text-indigo-700 hover:underline" to={`/purchase-orders/${i.purchaseOrderId}`}>{i.purchaseOrderNumber}</Link> : i.purchaseOrderNumber], ['Invoice date', date(i.invoiceDate)], ['Due date', date(i.dueDate)], ['Net', money(i.subtotal, i.currency)], ['Tax', money(i.taxTotal, i.currency)], ['Total', money(i.grandTotal, i.currency)], ['Declared total', money(i.declaredTotal, i.currency)], ['Created by', i.createdByName], ['Payment', i.paidAt ? `${i.paymentReference} on ${date(i.paidAt)}` : '–'], ['Notes', i.notes]]} /></Card>
+            <Card title="Details"><DL items={[['Purchase order', can('PO_READ') ? <Link className="text-indigo-700 hover:underline" to={`/purchase-orders/${i.purchaseOrderId}`}>{i.purchaseOrderNumber}</Link> : i.purchaseOrderNumber], ['Invoice date', date(i.invoiceDate)], ['Due date', date(i.dueDate)], ['Net', money(i.subtotal, i.currency)], ['Tax', money(i.taxTotal, i.currency)], ['Total', money(i.grandTotal, i.currency)], ['Declared total', money(i.declaredTotal, i.currency)], ['Created by', i.createdByName], ['Payment', i.paidAt ? `${i.paymentReference} on ${date(i.paidAt)}` : '–'], ...(Number(i.creditedTotal) > 0 ? [['Credited', money(i.creditedTotal, i.currency)], ['Net payable', money(i.netPayable, i.currency)]] as [string, string][] : []), ['Notes', i.notes]]} /></Card>
             <Card title="Invoice lines"><Table head={['#', 'PO line', 'Description', 'Quantity', 'Unit price', 'Tax %', 'Total']}>{i.lines.map((l) => <tr key={l.id}><Td>{l.lineNo}</Td><Td>{l.poLineNo}</Td><Td>{l.description}</Td><Td>{qty(l.quantity)}</Td><Td>{money(l.unitPrice, i.currency)}</Td><Td>{qty(l.taxRate)}</Td><Td>{money(l.lineTotal, i.currency)}</Td></tr>)}</Table></Card>
             {i.status !== 'DRAFT' && <MatchPanel id={i.id} status={i.status} canOverride={can('INVOICE_OVERRIDE')} mine={mine} />}
+            <CreditNotesPanel invoice={i} />
             <ApprovalTrail entityType="INVOICE" entityId={i.id} />
             <Attachments ownerType="INVOICE" ownerId={i.id} canWrite={write && ['DRAFT', 'MATCH_EXCEPTION'].includes(i.status)} />
             <Card title="History"><History items={hist.data} /></Card>
@@ -244,10 +247,18 @@ function List() {
   )
 }
 
+/** Notifications link to a credit note; it is shown on its invoice. */
+function CreditNoteRedirect() {
+  const { id = '' } = useParams()
+  const q = useQuery({ queryKey: ['credit-notes', id], queryFn: () => api<CreditNote>(`/api/v1/credit-notes/${id}`) })
+  return <QueryState q={q}>{q.data && <Navigate replace to={`/invoices/${q.data.invoiceId}#cn-${id}`} />}</QueryState>
+}
+
 export default function Invoices() {
   return (
     <Routes>
       <Route index element={<List />} />
+      <Route path="credit-notes/:id" element={<CreditNoteRedirect />} />
       <Route path=":id" element={<Detail />} />
     </Routes>
   )

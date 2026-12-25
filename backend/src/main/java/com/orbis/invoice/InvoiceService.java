@@ -52,10 +52,12 @@ public class InvoiceService {
     private final OrganizationSettings org;
     private final AuditService audit;
     private final com.orbis.notification.NotificationService notifications;
+    private final CreditNoteRepository creditNotes;
 
     public InvoiceService(InvoiceRepository invoices, InvoiceExceptionRepository exceptions, InvoiceHistoryRepository history, PurchaseOrderService orders,
                           GoodsReceiptService receipts, SupplierService suppliers, WorkflowService workflow, DocumentNumbers numbers, UserDirectory users,
-                          OrganizationSettings org, AuditService audit, com.orbis.notification.NotificationService notifications) {
+                          OrganizationSettings org, AuditService audit, com.orbis.notification.NotificationService notifications,
+                          CreditNoteRepository creditNotes) {
         this.invoices = invoices;
         this.exceptions = exceptions;
         this.history = history;
@@ -68,6 +70,7 @@ public class InvoiceService {
         this.org = org;
         this.audit = audit;
         this.notifications = notifications;
+        this.creditNotes = creditNotes;
     }
 
     // ---------- commands ----------
@@ -384,6 +387,7 @@ public class InvoiceService {
         List<InvoiceException> stored = exceptions.findByTenantIdAndInvoiceIdOrderByCreatedAtAsc(tid, inv.getId());
         long open = stored.stream().filter(e -> e.getStatus() == ExceptionStatus.OPEN).count();
         String createdBy = users.names(tid, List.of(inv.getCreatedBy())).get(inv.getCreatedBy());
+        BigDecimal credited = creditNotes.approvedTotal(tid, inv.getId());
         List<LineView> lines = inv.getLines().stream().map(l -> {
             InvoiceableLine p = poLines.get(l.getPoLineId());
             return new LineView(l.getId(), l.getLineNo(), l.getPoLineId(), p.lineNo(), p.sku(), l.getDescription(), l.getQuantity(), l.getUnitPrice(), l.getTaxRate(),
@@ -391,7 +395,8 @@ public class InvoiceService {
         }).toList();
         return new InvoiceView(inv.getId(), inv.getNumber(), inv.getSupplierId(), suppliers.names(List.of(inv.getSupplierId())).get(inv.getSupplierId()), po.id(), po.number(),
                 inv.getSupplierInvoiceNumber(), inv.getInvoiceDate(), inv.getDueDate(), inv.getCurrency(), inv.getSubtotal(), inv.getTaxTotal(), inv.getGrandTotal(),
-                inv.getDeclaredTotal(), inv.getStatus(), inv.getNotes(), inv.getCreatedBy(), createdBy, inv.getPaymentReference(), inv.getPaidAt(), open, lines,
+                inv.getDeclaredTotal(), inv.getStatus(), inv.getNotes(), inv.getCreatedBy(), createdBy, inv.getPaymentReference(), inv.getPaidAt(), credited,
+                inv.getGrandTotal().subtract(credited), open, lines,
                 exceptionViews(tid, stored), inv.getCreatedAt());
     }
 }

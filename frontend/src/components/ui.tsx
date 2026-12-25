@@ -89,7 +89,7 @@ const tones: Record<string, string> = {
   slate: 'bg-slate-100 text-slate-700',
 }
 const statusTone: Record<string, string> = {
-  APPROVED: 'green', ACTIVE: 'green', PAID: 'green', FULLY_RECEIVED: 'green', DELIVERED: 'green', OVERRIDDEN: 'green', CLOSED: 'slate',
+  APPROVED: 'green', ACTIVE: 'green', PAID: 'green', FULLY_RECEIVED: 'green', DELIVERED: 'green', OVERRIDDEN: 'green', SETTLED: 'green', CLOSED: 'slate',
   REJECTED: 'red', CANCELLED: 'red', BLOCKED: 'red', MATCH_EXCEPTION: 'red', FAILED: 'red', OPEN: 'red', OUT_OF_STOCK: 'red',
   PENDING_APPROVAL: 'amber', SUBMITTED: 'amber', UNDER_REVIEW: 'amber', PENDING: 'amber', INFO_REQUESTED: 'amber', PARTIALLY_RECEIVED: 'amber', INACTIVE: 'amber',
   SENT: 'blue', CONVERTED_TO_PURCHASE_ORDER: 'blue',
@@ -137,7 +137,7 @@ export function Table({ head, children, className }: { head: ReactNode[]; childr
     </div>
   )
 }
-export const Td = ({ children, className }: { children?: ReactNode; className?: string }) => <td className={cn('px-3 py-2 align-middle', className)}>{children}</td>
+export const Td = ({ children, className, colSpan }: { children?: ReactNode; className?: string; colSpan?: number }) => <td colSpan={colSpan} className={cn('px-3 py-2 align-middle', className)}>{children}</td>
 
 export function Pager({ page, onPage }: { page: Page<unknown> | undefined; onPage: (p: number) => void }) {
   if (!page || page.totalPages <= 1) return page ? <p className="px-3 pt-2 text-xs text-slate-500">{page.totalElements} result(s)</p> : null
