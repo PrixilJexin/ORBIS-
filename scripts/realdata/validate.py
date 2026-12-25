@@ -31,6 +31,13 @@ TAX = Decimal('20')          # UK VAT, the retailer's jurisdiction
 TOLERANCE = Decimal('2.00')  # org price tolerance, percent
 
 
+def gb_iban(bank, sort, account):
+    """A GB IBAN with correct ISO 13616 check digits, for test accounts."""
+    bban = f'{bank}{sort:06d}{account:08d}'
+    num = ''.join(str(int(c, 36)) for c in bban + 'GB00')
+    return f'GB{98 - int(num) % 97:02d}{bban}'
+
+
 def q2(x): return Decimal(x).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
 
 
@@ -157,12 +164,20 @@ def main():
         u = Api(a.base, key); t = u.post('/api/v1/auth/accept-invitation', dict(token=inv['token'], fullName=key.upper(), password=PASSWORD))
         u.token = t['accessToken']; u.creds = (f'{key}@{domain}', PASSWORD); users[key] = u
     pm, dm, fm, wm = users['pm'], users['dm'], users['fm'], users['wm']
+    # budgets for the trading department (generous: over-budget orders only warn here), and a USD rate for foreign orders
+    BUDGET = Decimal('5000000.00'); DEPT = 'Trading'
+    for y in (2010, 2011): fm.put('/api/v1/budgets', dict(department=DEPT, year=y, amount=str(BUDGET)))
+    USD_RATE = Decimal('0.64')   # sample rate for the test, close to GBP per USD in 2010-11; not a published fixing
+    fm.put('/api/v1/exchange-rates', dict(currency='USD', rateDate='2009-12-31', rate=str(USD_RATE)))
+    committed_y, spent_y = Counter(), Counter()
 
     # ---- suppliers: real Chicago vendors (first 8 trade, the rest exercise master-data volume, search and paging) ----
     t0 = time.time(); sup, errs = [], 0
+    sup_body = {}
     for i, v in enumerate(vendors):
         try:
-            sup.append(pm.post('/api/v1/suppliers', dict(code=f'CHI-{i:04d}', legalName=v['name'][:200], country='US', category='Trade', paymentTerms='Net 30', email=f'ap{i}@vendor.example', contactPerson='Accounts', address=v['addr'][:300])))
+            body = dict(code=f'CHI-{i:04d}', legalName=v['name'][:200], country='US', category='Trade', paymentTerms='Net 30', email=f'ap{i}@vendor.example', contactPerson='Accounts', address=v['addr'][:300])
+            sup.append(pm.post('/api/v1/suppliers', body)); sup_body[sup[-1]['id']] = body
         except Exception as e:
             errs += 1; bad('supplier-create', f'{v["name"]!r}: {e}')
     print(f'suppliers created: {len(sup)}/{len(vendors)} in {time.time()-t0:.1f}s')
@@ -187,20 +202,20 @@ def main():
     # ---- purchase-to-pay for every real invoice ----
     plan = ['clean'] * 56 + ['price_up'] * 10 + ['price_small'] * 5 + ['over_qty'] * 9 + ['no_receipt'] * 5 + ['tax'] * 5 + ['total'] * 5 + ['price_down'] * 5
     expected_stock = Counter(); spend_by_supplier = Counter(); stats = Counter(); confusion = Counter()
-    total_po_value = Decimal(0); n_done = 0; oracle_codes = Counter(); oracle_paid = Decimal(0)
+    total_po_value = Decimal(0); n_done = 0; oracle_codes = Counter(); oracle_paid = Decimal(0); pay_later = []
     for n, (inv_no, lines, date) in enumerate(invs):
         scenario = rng.choice(plan)
         groups = defaultdict(list)
         for sc, pr, qty in lines: groups[sup_of(sc)['id']].append((sc, Decimal(pr), qty))
         for sid, ls in groups.items():
             try:
-                po = pm.post('/api/v1/purchase-orders', dict(supplierId=sid, orderDate=date[:10], expectedDeliveryDate=date[:10], deliveryAddress='London', paymentTerms='Net 30',
+                po = pm.post('/api/v1/purchase-orders', dict(supplierId=sid, orderDate=date[:10], expectedDeliveryDate=date[:10], deliveryAddress='London', paymentTerms='Net 30', department=DEPT,
                              lines=[dict(description=products[sc]['name'], sku=sc, quantity=str(q), unitPrice=str(p), taxRate=str(TAX)) for sc, p, q in ls]))
                 # oracle: totals are sums of half-up rounded lines (ADR 0004)
                 net = sum(q2(p * q) for _, p, q in ls); tax = sum(q2(q2(p * q) * TAX / 100) for _, p, q in ls); gross = net + tax
                 got = Decimal(str(po.get('grandTotal', po.get('total'))))
                 if got != gross: bad('po-total', f'{inv_no}: ORBIS {got} vs oracle {gross}')
-                total_po_value += gross; spend_by_supplier[sid] += gross
+                total_po_value += gross; spend_by_supplier[sid] += gross; year = int(date[:4]); committed_y[year] += gross
                 pm.post(f'/api/v1/purchase-orders/{po["id"]}/submit')
                 for who in (dm, owner):                   # band <= 1,000: department manager approves
                     cur = pm.get(f'/api/v1/purchase-orders/{po["id"]}')
@@ -245,12 +260,81 @@ def main():
                 # clean invoices continue to approval and payment (finance, not the creator)
                 if want_status == 'PENDING_APPROVAL' and actual == want:
                     fm.post(f'/api/v1/invoices/{i["id"]}/approve', dict(comment='matched'))
-                    fm.post(f'/api/v1/invoices/{i["id"]}/pay', dict(paymentReference=f'PAY-{inv_no}', paidAt=date[:10]))
-                    stats['paid'] += 1; oracle_paid += inv_gross
+                    committed_y[year] -= min(inv_gross, gross); spent_y[year] += inv_gross
+                    if stats['approved'] % 6 == 5:            # every sixth one waits for the payment run
+                        pay_later.append((i['id'], sid, inv_gross))
+                    else:
+                        fm.post(f'/api/v1/invoices/{i["id"]}/pay', dict(paymentReference=f'PAY-{inv_no}', paidAt=date[:10]))
+                        stats['paid'] += 1; oracle_paid += inv_gross
+                    stats['approved'] += 1
                 stats['pos'] += 1; n_done += 1
             except Exception as e:
                 stats['errors'] += 1; bad('flow-error', f'{inv_no} [{scenario}]: {e}')
         if (n + 1) % 25 == 0: print(f'  {n+1}/{len(invs)} real invoices processed, {len(findings)} mismatches so far')
+
+    # ---- foreign-currency orders: priced in USD, converted to GBP at the rate ----
+    for k in range(10):
+        sid = trade[k % len(trade)]['id']; qty = 10 + k; price = Decimal('12.50') + k
+        try:
+            po = pm.post('/api/v1/purchase-orders', dict(supplierId=sid, orderDate='2011-06-15', expectedDeliveryDate='2011-06-30', deliveryAddress='London', paymentTerms='Net 30',
+                         department=DEPT, currency='USD', lines=[dict(description='Imported packaging', quantity=str(qty), unitPrice=str(price), taxRate='0')]))
+            usd = q2(price * qty); gbp = q2(usd * USD_RATE)
+            if po.get('currency') != 'USD' or Decimal(str(po['grandTotal'])) != usd: bad('fx-order', f'{po.get("currency")} {po.get("grandTotal")} vs USD {usd}')
+            pm.post(f'/api/v1/purchase-orders/{po["id"]}/submit')
+            steps = owner.get(f'/api/v1/approvals/instances?entityType=PURCHASE_ORDER&entityId={po["id"]}')[-1]['tasks']
+            if [t['role'] for t in steps] != ['DEPARTMENT_MANAGER']: bad('fx-approval-band', f'{gbp} GBP should need the department manager only, got {[t["role"] for t in steps]}')
+            dm.post(f'/api/v1/purchase-orders/{po["id"]}/approve', dict(comment='ok'))
+            total_po_value += gbp; spend_by_supplier[sid] += gbp; committed_y[2011] += gbp; stats['fx_orders'] += 1
+        except Exception as e: bad('fx-flow', str(e))
+
+    # ---- invoices without an order: services from other real vendors, by category ----
+    nonpo_net = Counter(); cats = ['Utilities', 'Rent', 'Software subscriptions', 'Cleaning']
+    for k in range(20):
+        s_ = sup[8 + k]; cat = cats[k % len(cats)]; net = q2(Decimal(150 + 37 * k) + Decimal('0.45')); date = f'2011-{1 + k % 12:02d}-10'
+        try:
+            i = pm.post('/api/v1/invoices', dict(supplierId=s_['id'], department=DEPT, supplierInvoiceNumber=f'SV-{k:03d}', invoiceDate=date, dueDate=date,
+                        declaredTotal=str(q2(net * Decimal('1.2'))), lines=[dict(category=cat, description=f'{cat} {date[:7]}', quantity='1', unitPrice=str(net), taxRate='20')]))
+            if i.get('purchaseOrderId') is not None: bad('nonpo-order', 'invoice without an order got one')
+            i = pm.post(f'/api/v1/invoices/{i["id"]}/submit')
+            if i['status'] != 'PENDING_APPROVAL': bad('nonpo-status', f'{i["number"]}: {i["status"]} {i.get("exceptions")}')
+            fm.post(f'/api/v1/invoices/{i["id"]}/approve', dict(comment='service ok'))
+            nonpo_net[cat] += net; spent_y[2011] += q2(net * Decimal('1.2')); stats['nonpo'] += 1
+        except Exception as e: bad('nonpo-flow', str(e))
+
+    # ---- payment run for the invoices held back: bank details, four eyes, export ----
+    try:
+        owner.put('/api/v1/organization/bank-account', dict(iban=gb_iban('NWBK', 601613, 31926819), bic='NWBKGB2L'))
+        for n_, sid in enumerate({sid for _, sid, _ in pay_later}):
+            body = dict(sup_body[sid], iban=gb_iban('BARC', 200000 + n_, 10000000 + n_), bic='BARCGB22')
+            pm.put(f'/api/v1/suppliers/{sid}', body)
+        payable = {p['invoiceId']: p for p in fm.get('/api/v1/payment-runs/payable')}
+        ids = [iid for iid, _, _ in pay_later]
+        missing = [iid for iid in ids if iid not in payable]
+        if missing: bad('payable', f'{len(missing)} approved invoices not offered for payment')
+        want_total = sum(g for _, _, g in pay_later)
+        exec_date = time.strftime('%Y-%m-%d', time.gmtime(time.time() + 86400 * 2))
+        run = fm.post('/api/v1/payment-runs', dict(executionDate=exec_date, invoiceIds=ids))
+        if Decimal(str(run['total'])) != want_total or run['itemCount'] != len(ids): bad('payment-run-total', f'ORBIS {run["total"]}/{run["itemCount"]} vs oracle {want_total}/{len(ids)}')
+        st = (fm.raw('POST', f'/api/v1/payment-runs/{run["id"]}/confirm', {}, allow=(422,)) or {}).get('__status')
+        if st != 422: bad('payment-run-four-eyes', f'creator could confirm their own run (HTTP {st})')
+        try: st = (fm.raw('GET', f'/api/v1/payment-runs/{run["id"]}/sepa.xml', allow=(422,)) or {}).get('__status')
+        except ValueError: st = 200      # an XML file came back
+        if st != 422: bad('payment-run-sepa-gbp', f'SEPA file offered for a GBP run (HTTP {st})')
+        run = owner.post(f'/api/v1/payment-runs/{run["id"]}/confirm')
+        if run['status'] != 'CONFIRMED': bad('payment-run-confirm', run['status'])
+        unpaid = [iid for iid in ids if fm.get(f'/api/v1/invoices/{iid}')['status'] != 'PAID']
+        if unpaid: bad('payment-run-paid', f'{len(unpaid)} invoices not paid after confirmation')
+        stats['run_paid'] = len(ids) - len(unpaid); stats['run_total'] = want_total
+    except Exception as e: bad('payment-run-flow', str(e))
+
+    # ---- budget oracle ----
+    for y in (2010, 2011):
+        b = next((x for x in fm.get(f'/api/v1/budgets?year={y}') if x['department'] == DEPT), None)
+        if b is None: bad('budget', f'no {y} budget'); continue
+        if Decimal(str(b['committed'])) != committed_y[y]: bad('budget-committed', f'{y}: ORBIS {b["committed"]} vs oracle {committed_y[y]}')
+        if Decimal(str(b['spent'])) != spent_y[y]: bad('budget-spent', f'{y}: ORBIS {b["spent"]} vs oracle {spent_y[y]}')
+        if Decimal(str(b['remaining'])) != BUDGET - committed_y[y] - spent_y[y]: bad('budget-remaining', f'{y}: ORBIS {b["remaining"]}')
+        if b.get('unconverted'): bad('budget-unconverted', f'{y}: {b["unconverted"]} documents without a rate')
 
     # ---- stock oracle ----
     by_sku = defaultdict(Decimal); page = 0
@@ -273,6 +357,8 @@ def main():
         got_codes = {e['code']: e['count'] for e in an['finance']['exceptionsByCode']}
         if got_codes != dict(oracle_codes): bad('analytics-exception-codes', f'ORBIS {got_codes} vs oracle {dict(oracle_codes)}')
         if Decimal(str(an['finance']['paidInPeriod'])) != oracle_paid: bad('analytics-paid', f"ORBIS {an['finance']['paidInPeriod']} vs oracle {oracle_paid}")
+        got_np = {r['category']: Decimal(str(r['net'])) for r in an['finance'].get('nonPoSpendByCategory', [])}
+        if got_np != dict(nonpo_net): bad('analytics-nonpo', f'ORBIS {got_np} vs oracle {dict(nonpo_net)}')
     if 'procurement' in an:
         got_sup = {s['supplierId']: Decimal(str(s['spend'])) for s in an['procurement']['spendBySupplier']}
         if got_sup != dict(spend_by_supplier): bad('analytics-spend-by-supplier', 'per-supplier spend differs from oracle')
@@ -280,6 +366,8 @@ def main():
                   confusion={f'{k[0]}->{k[1]}': v for k, v in confusion.items()}, mismatches=findings, analytics=an)
     json.dump(report, open(a.out, 'w'), indent=1, default=str)
     print(f'\n== {stats["pos"]} purchase orders, {stats["paid"]} invoices paid, {stats["errors"]} flow errors, {len(findings)} mismatches')
+    print(f'   {stats["fx_orders"]} USD orders, {stats["nonpo"]} invoices without an order, payment run paid {stats["run_paid"]} invoices ({stats["run_total"]} GBP)')
+    print(f'   budget {DEPT}: committed {dict(committed_y)}, spent {dict(spent_y)}')
     print(f'   transport retries {Api.retried}, answers replayed via Idempotency-Key {Api.replayed}')
     for k, v in sorted(confusion.items()): print(f'   {k[0]:12s} -> {k[1]:8s} {v}')
     print(f'oracle total PO value: {total_po_value}')
