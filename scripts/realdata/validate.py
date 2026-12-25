@@ -21,7 +21,7 @@ organization per run and creates hundreds of records.
 
 Usage: python -I validate.py --data <dir with Year_2010-2011.csv and chi_po.csv> [--base http://localhost:8081] [--orders 300]
 """
-import argparse, csv, json, random, sys, time, urllib.request, urllib.error
+import argparse, csv, json, random, sys, time, urllib.request, urllib.error, uuid
 from collections import Counter, defaultdict
 from decimal import Decimal, ROUND_HALF_UP
 import re
@@ -35,6 +35,8 @@ def q2(x): return Decimal(x).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
 
 
 class Api:
+    retried = 0   # transport errors retried
+    replayed = 0  # answers served from an earlier attempt
     def __init__(self, base, name): self.base, self.name, self.token, self.creds = base, name, '', None
 
     def login(self):
@@ -42,20 +44,29 @@ class Api:
         self.token = r['accessToken']
 
     def raw(self, method, path, body=None, auth=True, allow=()):
-        for attempt in range(3):
-            req = urllib.request.Request(self.base + path, method=method, data=None if body is None else json.dumps(body).encode(),
-                                         headers={'Content-Type': 'application/json', **({'Authorization': 'Bearer ' + self.token} if auth and self.token else {})})
+        # One key per logical call: a retry after a dropped connection is answered from the first attempt, never run twice.
+        key = None if method == 'GET' or path.startswith('/api/v1/auth/') else str(uuid.uuid4())
+        for attempt in range(4):
+            headers = {'Content-Type': 'application/json', **({'Authorization': 'Bearer ' + self.token} if auth and self.token else {})}
+            if key: headers['Idempotency-Key'] = key
+            req = urllib.request.Request(self.base + path, method=method, data=None if body is None else json.dumps(body).encode(), headers=headers)
             try:
                 with urllib.request.urlopen(req, timeout=60) as r:
                     t = r.read().decode()
+                    if r.headers.get('Idempotent-Replayed'): Api.replayed += 1
                     return json.loads(t) if t else None
             except urllib.error.HTTPError as e:
                 t = e.read().decode()
+                if e.code == 409 and key and 'IDEMPOTENCY_REQUEST_IN_PROGRESS' in t: time.sleep(2); continue
                 if e.code == 401 and self.creds and auth and attempt == 0:
                     self.login(); continue
                 if e.code == 429: time.sleep(3); continue
                 if e.code in allow: return {'__status': e.code, '__body': t}
                 raise RuntimeError(f'{self.name} {method} {path} -> {e.code} {t[:300]}')
+            except (TimeoutError, urllib.error.URLError, ConnectionError) as e:
+                Api.retried += 1
+                print(f'  retrying {method} {path} after a transport error ({e})', flush=True)
+                time.sleep(1 + attempt)
         raise RuntimeError('retries exhausted ' + path)
 
     get = lambda s, p: s.raw('GET', p)
@@ -269,6 +280,7 @@ def main():
                   confusion={f'{k[0]}->{k[1]}': v for k, v in confusion.items()}, mismatches=findings, analytics=an)
     json.dump(report, open(a.out, 'w'), indent=1, default=str)
     print(f'\n== {stats["pos"]} purchase orders, {stats["paid"]} invoices paid, {stats["errors"]} flow errors, {len(findings)} mismatches')
+    print(f'   transport retries {Api.retried}, answers replayed via Idempotency-Key {Api.replayed}')
     for k, v in sorted(confusion.items()): print(f'   {k[0]:12s} -> {k[1]:8s} {v}')
     print(f'oracle total PO value: {total_po_value}')
     sys.exit(1 if findings else 0)
