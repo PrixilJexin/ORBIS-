@@ -1,0 +1,50 @@
+package com.orbis.organization;
+
+import com.orbis.identity.AuthDtos.UserView;
+import com.orbis.organization.OrganizationDtos.*;
+import jakarta.validation.Valid;
+import java.util.UUID;
+import com.orbis.common.PageResponse;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.*;
+
+@RestController
+@RequestMapping("/api/v1")
+public class OrganizationController {
+    private final OrganizationService service;
+    private final PlatformService platform;
+
+    public OrganizationController(OrganizationService service, PlatformService platform) {
+        this.service = service;
+        this.platform = platform;
+    }
+
+    @GetMapping("/organization") OrganizationView current() { return service.current(); }
+
+    @PutMapping("/organization") OrganizationView update(@Valid @RequestBody UpdateOrganizationRequest r) { return service.update(r); }
+
+    @PostMapping("/organization/invitations") @ResponseStatus(HttpStatus.CREATED)
+    InvitationView invite(@Valid @RequestBody InviteRequest r) { return service.invite(r); }
+
+    @GetMapping("/users")
+    PageResponse<UserView> users(@RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "20") int size) {
+        return PageResponse.of(service.listUsers(PageRequest.of(Math.max(page, 0), Math.min(Math.max(size, 1), 100), Sort.by("fullName"))));
+    }
+
+    @GetMapping("/users/{id}") UserView user(@PathVariable UUID id) { return service.getUser(id); }
+
+    @PutMapping("/users/{id}/roles") UserView roles(@PathVariable UUID id, @Valid @RequestBody UpdateRolesRequest r) { return service.updateRoles(id, r.roles()); }
+
+    @PutMapping("/users/{id}/status") UserView status(@PathVariable UUID id, @Valid @RequestBody UpdateStatusRequest r) { return service.updateStatus(id, r.status()); }
+
+    @GetMapping("/platform/organizations")
+    PageResponse<OrganizationView> organizations(@RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "20") int size) {
+        return PageResponse.of(platform.list(PageRequest.of(Math.max(page, 0), Math.min(Math.max(size, 1), 100), Sort.by("createdAt").descending())));
+    }
+
+    @PostMapping("/platform/organizations/{id}/suspend") OrganizationView suspend(@PathVariable UUID id) { return platform.setStatus(id, OrganizationStatus.SUSPENDED); }
+
+    @PostMapping("/platform/organizations/{id}/activate") OrganizationView activate(@PathVariable UUID id) { return platform.setStatus(id, OrganizationStatus.ACTIVE); }
+}

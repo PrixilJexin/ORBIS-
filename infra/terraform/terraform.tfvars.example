@@ -1,0 +1,15 @@
+# Copy to prod.tfvars (never commit real values).
+environment     = "prod"
+region          = "eu-central-1"
+certificate_arn = "arn:aws:acm:eu-central-1:111111111111:certificate/replace-me"
+alarm_email     = "ops@example.com"
+allowed_origins = ["https://erp.example.com"]
+image_tag       = "replace-with-git-sha"
+
+# E-mail (invitations, password reset, notifications). With SES: create SMTP credentials in the SES console.
+# smtp_host     = "email-smtp.eu-central-1.amazonaws.com"
+# smtp_username = "AKIA..."
+# smtp_password: pass as TF_VAR_smtp_password, never in this file
+# mail_from     = "ORBIS <no-reply@erp.example.com>"
+# Malware scanning of uploads runs as a ClamAV sidecar by default (task 2 vCPU / 6 GiB).
+# enable_malware_scanning = true

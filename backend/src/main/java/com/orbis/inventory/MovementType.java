@@ -1,0 +1,3 @@
+package com.orbis.inventory;
+
+public enum MovementType { GOODS_RECEIPT, TRANSFER_OUT, TRANSFER_IN, ADJUSTMENT, RESERVATION, RELEASE, CONSUMPTION }

@@ -1,0 +1,75 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-orbis}
+      POSTGRES_USER: ${POSTGRES_USER:-orbis}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+  redis:
+    image: redis:7-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+  s3:
+    image: adobe/s3mock:latest
+    environment:
+      COM_ADOBE_TESTING_S3MOCK_STORE_INITIAL_BUCKETS: orbis-documents
+    volumes: [s3data:/data]
+  # Malware scanning of uploads. Optional locally (needs ~1 GB RAM and a few minutes to load signatures):
+  #   ORBIS_CLAMAV_HOST=clamav docker compose --profile scan up
+  clamav:
+    image: clamav/clamav:stable
+    profiles: [scan]
+    healthcheck:
+      test: ["CMD", "clamdcheck.sh"]
+      interval: 30s
+      timeout: 10s
+      start_period: 300s
+      retries: 5
+  backend:
+    build: ./backend
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      s3: { condition: service_started }
+    environment:
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-dev}
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-orbis}
+      POSTGRES_USER: ${POSTGRES_USER:-orbis}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      REDIS_URL: redis://redis:6379
+      ORBIS_JWT_SECRET: ${ORBIS_JWT_SECRET:?set ORBIS_JWT_SECRET in .env}
+      ORBIS_DATA_KEY: ${ORBIS_DATA_KEY:-}
+      ORBIS_RATE_LIMIT_STORE: ${ORBIS_RATE_LIMIT_STORE:-redis}
+      ORBIS_AUTH_RATE_LIMIT: ${ORBIS_AUTH_RATE_LIMIT:-20}
+      ORBIS_REFRESH_RATE_LIMIT: ${ORBIS_REFRESH_RATE_LIMIT:-240}
+      ORBIS_LOGIN_ACCOUNT_RATE_LIMIT: ${ORBIS_LOGIN_ACCOUNT_RATE_LIMIT:-10}
+      ORBIS_COOKIE_SECURE: ${ORBIS_COOKIE_SECURE:-true}
+      ORBIS_ALLOWED_ORIGINS: ${ORBIS_ALLOWED_ORIGINS:-http://localhost:8081}
+      ORBIS_STORAGE_ENDPOINT: ${S3_ENDPOINT:-http://s3:9090}
+      ORBIS_STORAGE_BUCKET: ${S3_BUCKET:-orbis-documents}
+      ORBIS_STORAGE_ACCESS_KEY: ${S3_ACCESS_KEY:?set S3_ACCESS_KEY in .env}
+      ORBIS_STORAGE_SECRET_KEY: ${S3_SECRET_KEY:?set S3_SECRET_KEY in .env}
+      ORBIS_CLAMAV_HOST: ${ORBIS_CLAMAV_HOST:-}
+      ORBIS_SMTP_HOST: ${SMTP_HOST:-}
+      ORBIS_SMTP_PORT: ${SMTP_PORT:-587}
+      ORBIS_SMTP_USER: ${SMTP_USER:-}
+      ORBIS_SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      ORBIS_MAIL_FROM: ${MAIL_FROM:-ORBIS <no-reply@localhost>}
+      ORBIS_PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://localhost:8081}
+    ports: ["8080:8080"]
+  frontend:
+    build: ./frontend
+    depends_on: [backend]
+    ports: ["8081:80"]
+volumes:
+  pgdata:
+  s3data:

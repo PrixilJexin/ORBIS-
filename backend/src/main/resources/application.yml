@@ -1,0 +1,63 @@
+spring:
+  application.name: orbis
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/orbis}
+    username: ${POSTGRES_USER:orbis}
+    password: ${POSTGRES_PASSWORD:}
+  jpa:
+    open-in-view: false
+    hibernate.ddl-auto: validate
+    properties.hibernate.jdbc.time_zone: UTC
+  flyway.enabled: true
+  data.redis.url: ${REDIS_URL:redis://localhost:6379}
+  jackson.deserialization.fail-on-unknown-properties: true
+  servlet.multipart:
+    max-file-size: 12MB
+    max-request-size: 13MB
+server:
+  error.include-stacktrace: never
+  error.include-message: never
+  # Trust X-Forwarded-For only from private-range proxies (nginx, load balancer): Tomcat resolves the real client address from it.
+  forward-headers-strategy: native
+management:
+  endpoints.web.exposure.include: health,info
+  endpoint.health.probes.enabled: true
+  health.redis.enabled: false
+orbis:
+  cookie-secure: ${ORBIS_COOKIE_SECURE:true}
+  rate-limit.auth-per-minute: ${ORBIS_AUTH_RATE_LIMIT:20}
+  rate-limit.store: ${ORBIS_RATE_LIMIT_STORE:memory}
+  rate-limit.refresh-per-minute: ${ORBIS_REFRESH_RATE_LIMIT:240}
+  rate-limit.login-per-account-per-minute: ${ORBIS_LOGIN_ACCOUNT_RATE_LIMIT:10}
+  jwt:
+    secret: ${ORBIS_JWT_SECRET:}
+    access-ttl-minutes: ${ORBIS_JWT_ACCESS_TTL_MINUTES:10}
+  refresh-ttl-days: ${ORBIS_REFRESH_TTL_DAYS:14}
+  storage:
+    endpoint: ${ORBIS_STORAGE_ENDPOINT:}
+    bucket: ${ORBIS_STORAGE_BUCKET:orbis-documents}
+    region: ${ORBIS_STORAGE_REGION:eu-central-1}
+    access-key: ${ORBIS_STORAGE_ACCESS_KEY:}
+    secret-key: ${ORBIS_STORAGE_SECRET_KEY:}
+    max-file-bytes: 10485760
+    # clamd for malware scanning of uploads; empty disables scanning (a warning is logged at start-up)
+    clamav.host: ${ORBIS_CLAMAV_HOST:}
+    clamav.port: ${ORBIS_CLAMAV_PORT:3310}
+  mail:
+    host: ${ORBIS_SMTP_HOST:}
+    port: ${ORBIS_SMTP_PORT:587}
+    username: ${ORBIS_SMTP_USER:}
+    password: ${ORBIS_SMTP_PASSWORD:}
+    starttls: ${ORBIS_SMTP_STARTTLS:true}
+    from: ${ORBIS_MAIL_FROM:ORBIS <no-reply@localhost>}
+    public-base-url: ${ORBIS_PUBLIC_BASE_URL:http://localhost:8081}
+  cors.allowed-origins: ${ORBIS_ALLOWED_ORIGINS:http://localhost:5173}
+springdoc.swagger-ui.enabled: false
+---
+spring.config.activate.on-profile: dev
+springdoc.swagger-ui.enabled: true
+---
+spring.config.activate.on-profile: prod
+# One JSON object per log line (with the correlation id from the MDC) so CloudWatch Logs Insights can filter and aggregate.
+logging.structured.format.console: ecs
+logging.level.org.springframework.web: WARN
