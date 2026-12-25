@@ -1,6 +1,5 @@
 package com.orbis.common;
 
-import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
@@ -41,8 +40,8 @@ public class IdempotencyStore {
         jdbc.update("DELETE FROM idempotency_record WHERE user_id = ? AND idem_key = ? AND expires_at < now()", userId, key);
         int inserted = jdbc.update("""
             INSERT INTO idempotency_record (user_id, idem_key, tenant_id, request_hash, method, path, status, expires_at)
-            VALUES (?, ?, ?, ?, ?, ?, 'IN_PROGRESS', ?) ON CONFLICT (user_id, idem_key) DO NOTHING""",
-                userId, key, tenantId, hash, method, path, Timestamp.from(Instant.now().plus(ttl)));
+            VALUES (?, ?, ?, ?, ?, ?, 'IN_PROGRESS', now() + make_interval(secs => ?)) ON CONFLICT (user_id, idem_key) DO NOTHING""",
+                userId, key, tenantId, hash, method, path, (double) ttl.toSeconds());
         if (inserted == 1) return new Claim(Outcome.RESERVED, null);
         Optional<Stored> found = find(userId, key);
         if (found.isEmpty()) return claim(userId, tenantId, key, hash, method, path); // expired and removed in between
@@ -50,9 +49,11 @@ public class IdempotencyStore {
         if (!s.requestHash().equals(hash)) return new Claim(Outcome.MISMATCH, s);
         if ("COMPLETED".equals(s.status())) return new Claim(Outcome.REPLAY, s);
         // A request that never finished (the server died mid-way) may be taken over after a while.
+        // All times are the database's own clock, so a skew between application and database hosts cannot make a fresh request look stale.
         int taken = jdbc.update("""
-            UPDATE idempotency_record SET created_at = now() WHERE user_id = ? AND idem_key = ? AND status = 'IN_PROGRESS' AND created_at < ?""",
-                userId, key, Timestamp.from(Instant.now().minus(staleAfter)));
+            UPDATE idempotency_record SET created_at = now() WHERE user_id = ? AND idem_key = ? AND status = 'IN_PROGRESS'
+              AND created_at < now() - make_interval(secs => ?)""",
+                userId, key, (double) staleAfter.toSeconds());
         return taken == 1 ? new Claim(Outcome.RESERVED, null) : new Claim(Outcome.IN_PROGRESS, s);
     }
 
