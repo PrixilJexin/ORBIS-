@@ -211,6 +211,32 @@ async function main() {
   await u.wm.post('/api/v1/inventory/transfer', { fromWarehouseId: hamburg.id, toWarehouseId: leipzig.id, productId: products['TLS-GRIND-125'].id, quantity: '80', reason: 'Rebalance spare parts' })
   await u.wm.post('/api/v1/inventory/reserve', { warehouseId: hamburg.id, productId: products['HYD-CYL-80'].id, quantity: '6', reason: 'Reserved for press 3 service' })
 
+  // ---------- budgets, bills without an order and a payment run ----------
+  const year = new Date().getFullYear()
+  for (const [department, amount] of [['Maintenance', '40000'], ['Production', '250000'], ['Facilities', '18000'], ['Office', '6000']]) {
+    await u.fm.put('/api/v1/budgets', { department, year, amount })
+  }
+  // bank details: the ISO 13616 / German Bundesbank example accounts (valid check digits, not real customers)
+  await owner.put('/api/v1/organization/bank-account', { iban: 'DE89370400440532013000', bic: 'COBADEFFXXX' })
+  const energy = await u.pm.post('/api/v1/suppliers', { code: 'UTIL-07', legalName: 'Elbstrom Versorgung GmbH', country: 'DE', category: 'Utilities', paymentTerms: 'Net 14', iban: 'DE02120300000000202051', bic: 'BYLADEM1001' })
+  const saas = await u.pm.post('/api/v1/suppliers', { code: 'SOFT-08', legalName: 'Kontor Cloud Software GmbH', country: 'DE', category: 'Software', paymentTerms: 'Net 30', iban: 'DE02500105170137075030', bic: 'INGDDEFFXXX' })
+  const bills = []
+  for (const [supplier, department, category, description, net, no] of [
+    [energy, 'Facilities', 'Utilities', 'Electricity, hall 1 and 2', '2140.00', 'EL-2412'],
+    [energy, 'Facilities', 'Utilities', 'Water and waste water', '386.50', 'WA-2412'],
+    [saas, 'Office', 'Software subscriptions', 'ERP add-on licences, 25 users', '1250.00', 'KC-88213'],
+  ]) {
+    const gross = money(Number(net) * 1.19)
+    const inv = await u.pm.post('/api/v1/invoices', { supplierId: supplier.id, department, supplierInvoiceNumber: no, invoiceDate: day(-6), dueDate: day(8), declaredTotal: gross,
+      lines: [{ category, description, quantity: '1', unitPrice: net, taxRate: '19' }] })
+    await u.pm.post(`/api/v1/invoices/${inv.id}/submit`)
+    await u.fm.post(`/api/v1/invoices/${inv.id}/approve`, { comment: 'Checked against the contract' })
+    bills.push(inv)
+  }
+  const run = await u.fm.post('/api/v1/payment-runs', { executionDate: day(1), invoiceIds: bills.slice(0, 2).map((b) => b.id) })
+  await owner.post(`/api/v1/payment-runs/${run.id}/confirm`)
+  log('Budgets, three bills without an order and a confirmed payment run created')
+
   // ---------- integrations ----------
   await owner.post('/api/v1/integrations/api-keys', { name: 'BI dashboard (read-only)', scopes: ['PURCHASE_ORDERS_READ', 'INVENTORY_READ'], expiresInDays: 180 })
   await owner.post('/api/v1/integrations/sap/preview/purchase-orders')

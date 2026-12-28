@@ -55,6 +55,15 @@ await p.getByText('Three-way match').waitFor()
 await p.getByText('Exceptions', { exact: true }).waitFor()
 await shot(p, '05-three-way-match', { full: true })
 
+// finance: budgets and a confirmed payment run
+await p.goto(`${base}/budgets`)
+await p.getByText('Facilities').first().waitFor()
+await shot(p, '09-budgets')
+await p.goto(`${base}/payments`)
+await p.getByRole('link', { name: /^PAY-/ }).first().click()
+await p.getByText('Confirmed').first().waitFor()
+await shot(p, '10-payment-run')
+
 // department manager: approval inbox
 p = await session('dm')
 await p.goto(`${base}/approvals`)
