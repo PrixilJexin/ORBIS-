@@ -29,7 +29,7 @@ jobs:
           cache: maven
       # Integration tests start PostgreSQL and S3Mock with Testcontainers; the runner provides Docker.
       - run: mvn -B verify
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: failure()
         with:
           name: backend-test-reports
@@ -90,7 +90,7 @@ jobs:
         working-directory: e2e
         env:
           CI: "true"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: playwright-report
